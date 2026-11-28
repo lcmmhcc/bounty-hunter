@@ -1272,3 +1272,30 @@
   font-size: 10px;
   line-height: 1.6;
 }
+
+.turn-onchain-gear {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  color: #9c9585;
+  font-size: 10px;
+}
+
+.turn-onchain-gear > span {
+  width: 100%;
+  color: var(--turn-gold);
+}
+
+.turn-onchain-gear em {
+  color: #6f6558;
+  font-style: normal;
+}
+
+.turn-onchain-gear b {
+  padding: 3px 6px;
+  border: 1px solid rgba(216, 172, 99, 0.2);
+  border-radius: 3px;
+  color: #cbb892;
+  font-weight: 500;
+}

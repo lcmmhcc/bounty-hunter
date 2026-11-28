@@ -43,11 +43,29 @@ export default function TurnGame() {
   useEffect(() => {
     getZkLoginAddress().then(setZkAddress).catch(() => undefined);
   }, []);
+  const { data: ownedEquipment } = useSuiClientQuery(
+    "getOwnedObjects",
+    {
+      owner: account?.address ?? "",
+      filter: { StructType: `${PACKAGE_ID}::equipment::Equipment` },
+      options: { showContent: true },
+    },
+    { enabled: Boolean(account?.address) },
+  );
   const badgeObjects = (ownedBadges?.data ?? []).map((entry) => ({
     id: entry.data?.objectId ?? "",
     kind: Number((entry.data?.content as { fields?: { kind?: string | number } } | undefined)?.fields?.kind ?? 0),
   })).filter((badge) => badge.id);
   const chainPoints = badgeObjects.reduce((sum, badge) => sum + (badge.kind === 3 ? 3 : 2), 0);
+  const equipmentObjects = (ownedEquipment?.data ?? []).map((entry) => {
+    const fields = (entry.data?.content as { fields?: { slot?: string | number; item?: string | number; season?: string | number } } | undefined)?.fields;
+    return { id: entry.data?.objectId ?? "", slot: Number(fields?.slot ?? 0), item: Number(fields?.item ?? 0), season: Number(fields?.season ?? 0) };
+  }).filter((item) => item.id);
+  const EQUIPMENT_NAMES: Record<string, string> = {
+    "0-0": "灰烬之刃", "0-1": "潮汐穿刺", "0-2": "墓誓",
+    "1-0": "铁誓", "1-1": "深渊之皮", "1-2": "余烬板甲",
+    "2-0": "猎手印记", "2-1": "死星", "2-2": "血罗盘",
+  };
 
   const forgeBonus = (): EquipmentBonus => {
     const bonus: EquipmentBonus = {};
@@ -216,6 +234,13 @@ export default function TurnGame() {
                   <b>徽章点 {chainPoints}</b>
                   <span>{badgeObjects.length} 个徽章</span>
                   {zkAddress && <span>zkLogin {zkAddress.slice(0, 6)}…{zkAddress.slice(-4)}</span>}
+                </div>
+                <div className="turn-onchain-gear">
+                  <span>链上装备 {equipmentObjects.length}</span>
+                  {equipmentObjects.length === 0 && <em>钱包里还没有 Equipment NFT</em>}
+                  {equipmentObjects.map((item) => (
+                    <b key={item.id}>{EQUIPMENT_NAMES[`${item.slot}-${item.item}`] ?? `装备 ${item.slot}-${item.item}`} · S{item.season}</b>
+                  ))}
                 </div>
                 <div className="turn-chain-actions">
                   <button type="button" disabled={chainPending || chainPoints < 6} onClick={() => { void forgeOnChain(0, 0); }}>链上锻造 · 灰烬之刃</button>
