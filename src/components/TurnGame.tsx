@@ -314,8 +314,8 @@ export default function TurnGame() {
     );
   }
 
-  const syncFloor = async () => {
-    if (!chainRunId || (!account && !zkAddress)) return;
+  const syncFloor = async (): Promise<boolean> => {
+    if (!chainRunId || (!account && !zkAddress)) return false;
     setChainSyncMsg("正在提交本层…");
     const tx = new TransactionBlock();
     tx.moveCall({
@@ -328,6 +328,7 @@ export default function TurnGame() {
         if (!keypair) throw new Error("zkLogin keypair 不可用");
         const result = await suiClient.signAndExecuteTransactionBlock({ signer: keypair, transactionBlock: tx });
         setChainSyncMsg(`链上本层成功：${result.digest.slice(0, 12)}…`);
+        return true;
       } else {
         await new Promise<void>((resolve, reject) => {
           signAndExecute({ transactionBlock: tx }, {
@@ -336,9 +337,20 @@ export default function TurnGame() {
           });
         });
       }
+      return true;
     } catch (error) {
       setChainSyncMsg(`链上本层失败：${error instanceof Error ? error.message : String(error)}`);
+      return false;
     }
+  };
+
+  const allDead = Object.values(run.monsters).every((m) => !m.alive);
+  const goNext = async () => {
+    if (chainRunId && allDead) {
+      const ok = await syncFloor();
+      if (!ok) return;
+    }
+    act(descend(run));
   };
 
   const klass = CLASSES[run.player.classId];
@@ -546,7 +558,7 @@ export default function TurnGame() {
         <button type="button" className="turn-action" disabled={run.player.potions <= 0 || run.phase !== "explore"} onClick={() => act(drinkPotion(run))}>
           <b>4</b><span>药剂</span><em>{run.player.potions} 瓶</em>
         </button>
-        <button type="button" className="turn-action is-descend" disabled={!canDescend} onClick={() => act(descend(run))}>
+        <button type="button" className="turn-action is-descend" disabled={!canDescend} onClick={() => { void goNext(); }}>
           <b>↓</b><span>下一层</span><em>{run.eliteArena ? (arenaClear ? "已清空" : "击败精英") : stairs ? (run.player.keys > 0 ? "可用" : "需要钥匙") : "未找到楼梯"}</em>
         </button>
         <div className="turn-hint">每次操作推进 1 回合 · 技能不触发反击</div>
