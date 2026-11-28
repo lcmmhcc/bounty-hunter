@@ -1,0 +1,521 @@
+import type { ClassId, Glyph } from "./types";
+
+export type DungeonId = "abyss" | "stone" | "pirate";
+export type RunPhase = "explore" | "victory" | "defeat";
+export type DamageType = "physical" | "magic" | "true";
+export type MonsterKind = "normal" | "ranged" | "elite" | "boss";
+export type TileKind = "start" | "empty" | "monster" | "chest" | "stairs";
+
+export interface TurnSkill {
+  id: string;
+  name: string;
+  mp: number;
+  desc: string;
+  kind: "damage" | "aoe" | "heal" | "shield" | "control";
+  mult: number;
+  damageType: DamageType;
+  alwaysCrit?: boolean;
+  burn?: number;
+  stun?: number;
+}
+
+export interface TurnClass {
+  id: ClassId;
+  name: string;
+  en: string;
+  glyph: Glyph;
+  tagline: string;
+  hp: number;
+  mp: number;
+  atk: number;
+  mag: number;
+  crit: number;
+  physRes: number;
+  magicRes: number;
+  passive: string;
+  skills: TurnSkill[];
+  color: string;
+}
+
+export interface TurnMonster {
+  id: string;
+  name: string;
+  glyph: Glyph;
+  kind: MonsterKind;
+  hp: number;
+  maxHp: number;
+  atk: number;
+  physRes: number;
+  magicRes: number;
+  interval: number;
+  nextTurn: number;
+  counterRate: number;
+  attackType: DamageType;
+  hasKey: boolean;
+  stunned: number;
+  burn: number;
+  active: boolean;
+  alive: boolean;
+  lore: string;
+}
+
+export interface TurnTile {
+  index: number;
+  x: number;
+  y: number;
+  kind: TileKind;
+  revealed: boolean;
+  monsterId?: string;
+  gold?: number;
+  potion?: boolean;
+  flavor: string;
+}
+
+export interface TurnLog {
+  id: number;
+  text: string;
+  tone: "info" | "good" | "bad" | "epic" | "system";
+}
+
+export interface TurnPlayer {
+  classId: ClassId;
+  name: string;
+  hp: number;
+  maxHp: number;
+  mp: number;
+  maxMp: number;
+  atk: number;
+  mag: number;
+  crit: number;
+  physRes: number;
+  magicRes: number;
+  gold: number;
+  potions: number;
+  keys: number;
+  shield: number;
+  basicCount: number;
+  passiveUsed: boolean;
+}
+
+export interface TurnRun {
+  seed: number;
+  rng: number;
+  floor: number;
+  turn: number;
+  dungeon: DungeonId;
+  player: TurnPlayer;
+  tiles: TurnTile[];
+  monsters: Record<string, TurnMonster>;
+  selectedId: string | null;
+  phase: RunPhase;
+  log: TurnLog[];
+  bossArena: boolean;
+}
+
+export const DUNGEONS: Record<DungeonId, { id: DungeonId; name: string; boss: string; desc: string; color: string }> = {
+  abyss: { id: "abyss", name: "深渊王座", boss: "深渊领主·瓦洛斯", desc: "魔法、腐蚀、召唤。魔抗高，考验爆发。", color: "#a487d8" },
+  stone: { id: "stone", name: "裂石王座", boss: "山岳之母·瑟拉", desc: "物理、护盾、地震。物抗高，考验破甲。", color: "#c9a36a" },
+  pirate: { id: "pirate", name: "血帆海湾", boss: "血帆霸主·德雷克", desc: "混合、召唤、炮击。节奏快，考验清场。", color: "#6fb2a6" },
+};
+
+export const CLASSES: Record<ClassId, TurnClass> = {
+  blade: {
+    id: "blade", name: "铁誓剑士", en: "IRONSWORN", glyph: "sword",
+    tagline: "以血为誓，以剑为墙", hp: 136, mp: 32, atk: 17, mag: 8, crit: 0.08,
+    physRes: 10, magicRes: 5,
+    passive: "不屈之躯：每层第一次低于 35% 生命时，获得 25% 最大生命护盾。",
+    color: "#d8a453",
+    skills: [
+      { id: "cleave", name: "裂空斩", mp: 12, desc: "物理 2.2×，自身物抗 +15% 1 回合。", kind: "damage", mult: 2.2, damageType: "physical" },
+      { id: "shieldbash", name: "盾击", mp: 8, desc: "物理 1.0×，眩晕 1 次行动。", kind: "control", mult: 1, damageType: "physical", stun: 1 },
+    ],
+  },
+  ranger: {
+    id: "ranger", name: "夜行游侠", en: "NIGHTSTALKER", glyph: "bow",
+    tagline: "猎物从不知道箭从何来", hp: 110, mp: 38, atk: 14, mag: 10, crit: 0.2,
+    physRes: 6, magicRes: 5,
+    passive: "猎手直觉：每第 3 次普通攻击必定暴击。",
+    color: "#6fb2a6",
+    skills: [
+      { id: "pierce", name: "穿心箭", mp: 10, desc: "物理 1.8×，必定暴击。", kind: "damage", mult: 1.8, damageType: "physical", alwaysCrit: true },
+      { id: "rain", name: "箭雨", mp: 16, desc: "物理 1.2×，命中全部已翻开怪物。", kind: "aoe", mult: 1.2, damageType: "physical" },
+    ],
+  },
+  warlock: {
+    id: "warlock", name: "灰烬术士", en: "ASHBOUND", glyph: "staff",
+    tagline: "烧尽一切，包括自己", hp: 106, mp: 66, atk: 12, mag: 18, crit: 0.1,
+    physRes: 4, magicRes: 10,
+    passive: "余烬回响：每次施放主动技能后获得 10% 最大生命护盾。",
+    color: "#a487d8",
+    skills: [
+      { id: "immolate", name: "焚魂", mp: 12, desc: "魔法 2.2×，灼烧 3 回合（真实）。", kind: "damage", mult: 2.2, damageType: "magic", burn: 3 },
+      { id: "frost", name: "冰封", mp: 12, desc: "魔法 1.2×，冻结 1 次行动。", kind: "control", mult: 1.2, damageType: "magic", stun: 1 },
+    ],
+  },
+};
+
+const NORMAL_NAMES = ["腐化黏菌", "穴居蝠", "豺狼人斥候", "骷髅矿工", "织网幼蛛", "游荡怨灵", "石肤魔像", "灰烬小鬼"];
+const NORMAL_GLYPHS: Glyph[] = ["slime", "bat", "claw", "skull", "spider", "ghost", "golem", "flame"];
+const ELITE_NAMES = ["裂牙狼王", "烛火监工", "潮汐守卫", "碎石魔像"];
+const ELITE_GLYPHS: Glyph[] = ["wolf", "flame", "eye", "golem"];
+const BOSS_STATS: Record<DungeonId, { hp: number; atk: number; physRes: number; magicRes: number; atkType: DamageType; lore: string }> = {
+  abyss: { hp: 900, atk: 44, physRes: 30, magicRes: 30, atkType: "magic", lore: "深渊领主从王座上起身，裂隙在它身后睁开。" },
+  stone: { hp: 1100, atk: 46, physRes: 55, magicRes: 0, atkType: "physical", lore: "山岳之母抬手，整座洞窟开始呼吸。" },
+  pirate: { hp: 850, atk: 40, physRes: 20, magicRes: 20, atkType: "physical", lore: "血帆霸主把火药桶踢到你脚边，笑了。" },
+};
+
+function next(run: TurnRun): number {
+  run.rng = (Math.imul(run.rng, 1664525) + 1013904223) >>> 0;
+  return run.rng / 4294967296;
+}
+
+function pick<T>(run: TurnRun, list: readonly T[]): T {
+  return list[Math.floor(next(run) * list.length)];
+}
+
+export function log(run: TurnRun, text: string, tone: TurnLog["tone"] = "info") {
+  run.log = [{ id: run.log.length + 1, text, tone }, ...run.log].slice(0, 40);
+}
+
+function makeMonster(kind: MonsterKind, floor: number, index: number, hasKey = false): TurnMonster {
+  const scale = 1 + (floor - 1) * 0.11;
+  const elite = kind === "elite";
+  const name = elite ? ELITE_NAMES[floor % ELITE_NAMES.length] : NORMAL_NAMES[(floor + index) % NORMAL_NAMES.length];
+  const glyph = elite ? ELITE_GLYPHS[floor % ELITE_GLYPHS.length] : NORMAL_GLYPHS[(floor + index) % NORMAL_GLYPHS.length];
+  const hp = Math.round((elite ? 150 : 40 + (floor % 4) * 12) * scale);
+  return {
+    id: `m-${floor}-${index}`,
+    name: elite ? `${name}（精英）` : name,
+    glyph,
+    kind,
+    hp,
+    maxHp: hp,
+    atk: Math.round((elite ? 24 : 12 + floor * 0.7) * scale),
+    physRes: elite ? 35 : (index % 3) * 15,
+    magicRes: elite ? 15 : ((index + 1) % 3) * 15,
+    interval: kind === "ranged" ? 2 : 0,
+    nextTurn: 0,
+    counterRate: elite ? 1 : 0.8,
+    attackType: index % 4 === 1 ? "magic" : "physical",
+    hasKey,
+    stunned: 0,
+    burn: 0,
+    active: false,
+    alive: true,
+    lore: elite ? "它守着这一层的钥匙。" : "深渊里最常见的东西。",
+  };
+}
+
+function createTiles(run: TurnRun, floor: number): TurnTile[] {
+  const tiles: TurnTile[] = [];
+  for (let y = 0; y < 6; y += 1) {
+    for (let x = 0; x < 5; x += 1) {
+      tiles.push({ index: y * 5 + x, x, y, kind: "empty", revealed: false, flavor: "" });
+    }
+  }
+  const start = tiles[5 * 5];
+  start.kind = "start";
+  start.revealed = true;
+  start.flavor = "你从这里进入深渊。";
+  const free = tiles.filter((t) => t.kind === "empty");
+  const stairs = pick(run, free);
+  stairs.kind = "stairs";
+  stairs.flavor = "向下的石阶。需要钥匙才能打开。";
+  const rest = free.filter((t) => t !== stairs);
+  const chest = pick(run, rest);
+  chest.kind = "chest";
+  chest.gold = 12 + floor * 2;
+  chest.potion = next(run) < 0.35;
+  chest.flavor = "一只上锁的箱子。";
+  const monsterCount = floor === 10 ? 5 : 5;
+  for (let i = 0; i < monsterCount; i += 1) {
+    const candidates = rest.filter((t) =>
+      t.kind === "empty" &&
+      Math.max(Math.abs(t.x - start.x), Math.abs(t.y - start.y)) > 2,
+    );
+    if (!candidates.length) break;
+    const tile = pick(run, candidates);
+    tile.kind = "monster";
+    const kind: MonsterKind = floor === 10 && i === 0 ? "elite" : i === 1 ? "ranged" : "normal";
+    const m = makeMonster(kind, floor, i, i === 0 || (kind === "ranged" && floor % 3 === 0));
+    run.monsters[m.id] = m;
+    tile.monsterId = m.id;
+    tile.flavor = m.lore;
+  }
+  return tiles;
+}
+
+export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()): TurnRun {
+  const klass = CLASSES[classId];
+  const run: TurnRun = {
+    seed,
+    rng: seed >>> 0,
+    floor: 1,
+    turn: 0,
+    dungeon,
+    player: {
+      classId, name: "无名猎人", hp: klass.hp, maxHp: klass.hp, mp: klass.mp, maxMp: klass.mp,
+      atk: klass.atk, mag: klass.mag, crit: klass.crit, physRes: klass.physRes, magicRes: klass.magicRes,
+      gold: 40, potions: 2, keys: 0, shield: 0, basicCount: 0, passiveUsed: false,
+    },
+    tiles: [],
+    monsters: {},
+    selectedId: null,
+    phase: "explore",
+    log: [],
+    bossArena: false,
+  };
+  run.tiles = createTiles(run, 1);
+  log(run, "无名猎人踏入深渊。第 10 层有精英，第 20 层是目标 Boss。", "system");
+  return run;
+}
+
+function clone(run: TurnRun): TurnRun {
+  return {
+    ...run,
+    player: { ...run.player },
+    tiles: run.tiles.map((t) => ({ ...t })),
+    monsters: Object.fromEntries(Object.entries(run.monsters).map(([id, m]) => [id, { ...m }])),
+    log: [...run.log],
+  };
+}
+
+export function isBlocked(run: TurnRun, x: number, y: number): boolean {
+  return Object.values(run.monsters).some((m) => {
+    if (!m.alive) return false;
+    const tile = run.tiles.find((t) => t.monsterId === m.id);
+    if (!tile) return false;
+    return Math.max(Math.abs(tile.x - x), Math.abs(tile.y - y)) === 1;
+  });
+}
+
+function hasRevealedNeighbor(run: TurnRun, tile: TurnTile): boolean {
+  return run.tiles.some((t) => t.revealed && Math.abs(t.x - tile.x) + Math.abs(t.y - tile.y) === 1);
+}
+
+export function canReveal(run: TurnRun, tile: TurnTile): boolean {
+  return !tile.revealed && hasRevealedNeighbor(run, tile) && !isBlocked(run, tile.x, tile.y);
+}
+
+function damagePlayer(run: TurnRun, raw: number, type: DamageType, source: string): boolean {
+  const p = run.player;
+  const res = type === "magic" ? p.magicRes : type === "physical" ? p.physRes : 0;
+  let dmg = Math.max(1, Math.round(raw * (1 - res / 100)));
+  if (p.shield > 0) {
+    const absorbed = Math.min(p.shield, dmg);
+    p.shield -= absorbed;
+    dmg -= absorbed;
+  }
+  p.hp = Math.max(0, p.hp - dmg);
+  log(run, `${source} 造成 ${dmg} 点${type === "magic" ? "魔法" : type === "true" ? "真实" : "物理"}伤害。`, "bad");
+  if (p.classId === "blade" && p.hp > 0 && p.hp < p.maxHp * 0.35 && !p.passiveUsed) {
+    p.passiveUsed = true;
+    p.shield += Math.round(p.maxHp * 0.25);
+    log(run, "不屈之躯触发：获得护盾。", "good");
+  }
+  if (p.hp <= 0) run.phase = "defeat";
+  return p.hp > 0;
+}
+
+function monsterAct(run: TurnRun, m: TurnMonster) {
+  if (!m.alive || m.stunned > 0) {
+    if (m.stunned > 0) m.stunned -= 1;
+    return;
+  }
+  if (m.kind === "boss") {
+    const special = run.turn % 3 === 0;
+    const raw = m.atk * (special ? 2.1 : 1.1);
+    damagePlayer(run, raw, m.attackType, `${m.name}${special ? "的特殊技" : "的攻击"}`);
+    log(run, `${m.name} ${special ? "释放特殊技" : "出手"}。`, special ? "epic" : "bad");
+    m.nextTurn = run.turn + 3;
+  } else if (m.kind === "ranged") {
+    damagePlayer(run, m.atk, m.attackType, `${m.name}的远程攻击`);
+    m.nextTurn = run.turn + 2;
+  }
+}
+
+function advanceTurn(run: TurnRun) {
+  if (run.phase !== "explore") return;
+  run.turn += 1;
+  if (run.player.classId === "warlock") run.player.mp = Math.min(run.player.maxMp, run.player.mp + 1);
+  for (const m of Object.values(run.monsters)) {
+    if (!m.alive || !m.active) continue;
+    if (m.burn > 0) {
+      m.hp = Math.max(0, m.hp - 6);
+      m.burn -= 1;
+      log(run, `${m.name} 受到 6 点灼烧伤害。`, "good");
+      if (m.hp <= 0) killMonster(run, m);
+    }
+    if (m.alive && m.kind !== "normal" && run.turn >= m.nextTurn) monsterAct(run, m);
+    if ((run.phase as RunPhase) === "defeat") return;
+  }
+}
+
+function killMonster(run: TurnRun, m: TurnMonster) {
+  m.alive = false;
+  m.hp = 0;
+  const tile = run.tiles.find((t) => t.monsterId === m.id);
+  if (tile) tile.flavor = `${m.name} 已倒下。`;
+  if (m.hasKey) {
+    run.player.keys += 1;
+    log(run, `${m.name} 掉落了钥匙。`, "good");
+  }
+  run.player.gold += 8 + run.floor;
+  log(run, `${m.name} 被击败。`, "good");
+  const alive = Object.values(run.monsters).filter((x) => x.alive);
+  if (!alive.length && run.floor === 20) run.phase = "victory";
+}
+
+export function revealTile(run: TurnRun, index: number): TurnRun {
+  const nextRun = clone(run);
+  const tile = nextRun.tiles[index];
+  if (!tile || !canReveal(nextRun, tile)) return run;
+  tile.revealed = true;
+  log(nextRun, `翻开 (${tile.x + 1}, ${tile.y + 1})。`);
+  if (tile.kind === "monster" && tile.monsterId) {
+    const m = nextRun.monsters[tile.monsterId];
+    if (m) {
+      m.nextTurn = nextRun.turn + m.interval;
+      m.active = true;
+      nextRun.selectedId = m.id;
+      log(nextRun, `遭遇 ${m.name}（Lv.${nextRun.floor}）。`, "bad");
+    }
+  } else if (tile.kind === "chest") {
+    nextRun.player.gold += tile.gold ?? 0;
+    if (tile.potion) nextRun.player.potions += 1;
+    log(nextRun, `打开宝箱：${tile.gold ?? 0} 金币${tile.potion ? "，1 瓶药剂" : ""}。`, "good");
+    tile.kind = "empty";
+  } else if (tile.kind === "stairs") {
+    log(nextRun, "发现向下的石阶。需要钥匙。", "good");
+  }
+  advanceTurn(nextRun);
+  return nextRun;
+}
+
+export function selectMonster(run: TurnRun, id: string): TurnRun {
+  return { ...run, selectedId: id };
+}
+
+function playerAttackDamage(run: TurnRun, m: TurnMonster, raw: number, type: DamageType, forceCrit = false): { dmg: number; crit: boolean } {
+  const p = run.player;
+  const crit = forceCrit || next(run) < p.crit;
+  const res = type === "magic" ? m.magicRes : type === "physical" ? m.physRes : 0;
+  const dmg = Math.max(1, Math.round(raw * (crit ? 1.8 : 1) * (1 - res / 100)));
+  m.hp = Math.max(0, m.hp - dmg);
+  if (crit) log(run, `暴击！造成 ${dmg} 点伤害。`, "epic");
+  else log(run, `造成 ${dmg} 点伤害。`, "info");
+  if (m.hp <= 0) killMonster(run, m);
+  return { dmg, crit };
+}
+
+export function basicAttack(run: TurnRun): TurnRun {
+  const nextRun = clone(run);
+  const m = nextRun.selectedId ? nextRun.monsters[nextRun.selectedId] : null;
+  if (!m || !m.alive || nextRun.phase !== "explore") return run;
+  const p = nextRun.player;
+  p.basicCount += 1;
+  const forceCrit = p.classId === "ranger" && p.basicCount % 3 === 0;
+  playerAttackDamage(nextRun, m, p.atk, "physical", forceCrit);
+  if (m.alive) {
+    const raw = m.atk * m.counterRate;
+    damagePlayer(nextRun, raw, m.attackType, `${m.name}的反击`);
+  }
+  if (nextRun.phase === "explore") advanceTurn(nextRun);
+  return nextRun;
+}
+
+export function castSkill(run: TurnRun, index: number): TurnRun {
+  const nextRun = clone(run);
+  const p = nextRun.player;
+  const klass = CLASSES[p.classId];
+  const skill = klass.skills[index];
+  if (!skill || nextRun.phase !== "explore" || p.mp < skill.mp) return run;
+  p.mp -= skill.mp;
+  const target = nextRun.selectedId ? nextRun.monsters[nextRun.selectedId] : null;
+  if (skill.kind === "heal") {
+    p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.3));
+    log(nextRun, `${skill.name}：恢复生命。`, "good");
+  } else if (skill.kind === "shield") {
+    p.shield += Math.round(p.maxHp * 0.2);
+    log(nextRun, `${skill.name}：获得护盾。`, "good");
+  } else if (skill.kind === "aoe") {
+    for (const m of Object.values(nextRun.monsters)) {
+      if (m.alive) playerAttackDamage(nextRun, m, p.atk * skill.mult, skill.damageType);
+    }
+  } else if (target && target.alive) {
+    playerAttackDamage(nextRun, target, (skill.damageType === "magic" ? p.mag : p.atk) * skill.mult, skill.damageType);
+    if (skill.stun) target.stunned = skill.stun;
+    if (skill.burn) target.burn = skill.burn;
+  } else {
+    log(nextRun, "没有可选目标。", "bad");
+    return run;
+  }
+  if (p.classId === "warlock") {
+    p.shield += Math.round(p.maxHp * 0.1);
+    log(nextRun, "余烬回响：获得护盾。", "good");
+  }
+  if (nextRun.phase === "explore") advanceTurn(nextRun);
+  return nextRun;
+}
+
+export function drinkPotion(run: TurnRun): TurnRun {
+  if (run.player.potions <= 0 || run.phase !== "explore") return run;
+  const nextRun = clone(run);
+  nextRun.player.potions -= 1;
+  nextRun.player.hp = Math.min(nextRun.player.maxHp, nextRun.player.hp + Math.round(nextRun.player.maxHp * 0.4));
+  log(nextRun, "饮用药剂，恢复生命。", "good");
+  advanceTurn(nextRun);
+  return nextRun;
+}
+
+export function descend(run: TurnRun): TurnRun {
+  const stairs = run.tiles.find((t) => t.kind === "stairs" && t.revealed);
+  if (!stairs || run.player.keys <= 0 || run.phase !== "explore") return run;
+  if (run.floor >= 20) return run;
+  const nextRun = clone(run);
+  nextRun.floor += 1;
+  nextRun.turn = 0;
+  nextRun.player.keys = 0;
+  nextRun.player.shield = 0;
+  nextRun.player.hp = Math.min(nextRun.player.maxHp, nextRun.player.hp + Math.round(nextRun.player.maxHp * 0.18));
+  nextRun.player.mp = Math.min(nextRun.player.maxMp, nextRun.player.mp + 6);
+  nextRun.player.maxHp += 4;
+  nextRun.player.maxMp += 2;
+  nextRun.player.atk += 1;
+  nextRun.player.mag += 1;
+  nextRun.player.passiveUsed = false;
+  nextRun.monsters = {};
+  nextRun.selectedId = null;
+  log(nextRun, `进入第 ${nextRun.floor} 层。`, "system");
+  if (nextRun.floor === 20) {
+    nextRun.bossArena = true;
+    const dungeon = DUNGEONS[nextRun.dungeon];
+    const bossStats = BOSS_STATS[nextRun.dungeon];
+    const boss: TurnMonster = {
+      id: "boss", name: dungeon.boss, glyph: "crown", kind: "boss",
+      hp: bossStats.hp, maxHp: bossStats.hp, atk: bossStats.atk,
+      physRes: bossStats.physRes, magicRes: bossStats.magicRes,
+      interval: 3, nextTurn: 3, counterRate: 1, attackType: bossStats.atkType,
+      hasKey: false, stunned: 0, burn: 0, active: true, alive: true, lore: bossStats.lore,
+    };
+    nextRun.monsters[boss.id] = boss;
+    nextRun.selectedId = "boss";
+    nextRun.tiles = [];
+    log(nextRun, `${dungeon.boss} 出现在你面前。`, "epic");
+  } else {
+    nextRun.bossArena = false;
+    nextRun.tiles = createTiles(nextRun, nextRun.floor);
+  }
+  return nextRun;
+}
+
+export function floorName(floor: number): string {
+  const names = ["苔痕回廊", "沉没书库", "菌菇洞窟", "废弃矿坑", "雾锁墓园", "熔火裂谷", "星陨回廊", "深渊前厅"];
+  if (floor === 10) return "精英试炼";
+  if (floor === 20) return "目标王座";
+  return names[(floor - 1) % names.length];
+}
+
+export function currentMonster(run: TurnRun): TurnMonster | null {
+  return run.selectedId ? run.monsters[run.selectedId] ?? null : null;
+}

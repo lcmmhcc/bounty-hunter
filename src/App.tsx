@@ -1,5 +1,5 @@
-import Game from "./components/Game";
+import TurnGame from "./components/TurnGame";
 
 export default function App() {
-  return <Game />;
+  return <TurnGame />;
 }

@@ -1,0 +1,261 @@
+import { useState } from "react";
+import type { ClassId } from "../game/types";
+import {
+  CLASSES, DUNGEONS, basicAttack, canReveal, currentMonster, descend, floorName,
+  isBlocked, revealTile, selectMonster, startRun, drinkPotion, castSkill,
+  type DungeonId, type TurnRun,
+} from "../game/turn";
+import { HunterPortrait, Icon } from "./Icons";
+import { Bar } from "./ui";
+import "../styles/turn.css";
+
+export default function TurnGame() {
+  const [screen, setScreen] = useState<"title" | "run">("title");
+  const [classId, setClassId] = useState<ClassId>("blade");
+  const [dungeon, setDungeon] = useState<DungeonId>("abyss");
+  const [run, setRun] = useState<TurnRun | null>(null);
+
+  const begin = () => {
+    setRun(startRun(classId, dungeon, Date.now()));
+    setScreen("run");
+  };
+
+  if (screen === "title" || !run) {
+    return (
+      <div className="turn-title">
+        <div className="turn-title-inner">
+          <div className="turn-kicker">SUI · ROGUELIKE BOUNTY</div>
+          <h1>深渊悬赏</h1>
+          <p className="turn-sub">20 层。第 10 层精英，第 20 层目标 Boss。每一次操作都是一个回合。</p>
+
+          <div className="turn-section-label">选择猎人</div>
+          <div className="turn-class-grid">
+            {Object.values(CLASSES).map((klass) => (
+              <button
+                key={klass.id}
+                type="button"
+                className={`turn-class-card ${classId === klass.id ? "is-selected" : ""}`}
+                onClick={() => setClassId(klass.id)}
+                style={{ "--class-color": klass.color } as React.CSSProperties}
+              >
+                <div className="turn-class-portrait"><HunterPortrait classId={klass.id} /></div>
+                <div className="turn-class-name">{klass.name}<span>{klass.en}</span></div>
+                <p>{klass.tagline}</p>
+                <div className="turn-class-stats">
+                  <span>生命 {klass.hp}</span>
+                  <span>魔力 {klass.mp}</span>
+                  <span>攻击 {klass.atk}</span>
+                  <span>暴击 {Math.round(klass.crit * 100)}%</span>
+                </div>
+                <div className="turn-passive">{klass.passive}</div>
+              </button>
+            ))}
+          </div>
+
+          <div className="turn-section-label">选择目标副本</div>
+          <div className="turn-dungeon-grid">
+            {Object.values(DUNGEONS).map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                className={`turn-dungeon-card ${dungeon === d.id ? "is-selected" : ""}`}
+                onClick={() => setDungeon(d.id)}
+                style={{ "--dungeon-color": d.color } as React.CSSProperties}
+              >
+                <strong>{d.name}</strong>
+                <span>{d.boss}</span>
+                <p>{d.desc}</p>
+              </button>
+            ))}
+          </div>
+
+          <button type="button" className="turn-start" onClick={begin}>
+            开始下潜 <span>DESCEND</span>
+          </button>
+          <p className="turn-footnote">本地回合制原型 · 链上回放与 zkLogin 随后接入</p>
+        </div>
+      </div>
+    );
+  }
+
+  const klass = CLASSES[run.player.classId];
+  const target = currentMonster(run);
+  const stairs = run.tiles.find((t) => t.kind === "stairs" && t.revealed);
+  const aliveCount = Object.values(run.monsters).filter((m) => m.alive).length;
+  const canDescend = Boolean(stairs && run.player.keys > 0 && run.phase === "explore" && !run.bossArena);
+  const selectedSkills = klass.skills;
+
+  const act = (next: TurnRun) => setRun({ ...next, log: [...next.log] });
+  const newRun = () => {
+    setRun(null);
+    setScreen("title");
+  };
+
+  return (
+    <div className="turn-shell">
+      <header className="turn-hud">
+        <div className="turn-brand"><Icon name="rune" size={20} /> 深渊悬赏</div>
+        <div className="turn-hud-center">
+          <span>FLOOR {String(run.floor).padStart(2, "0")} / 20</span>
+          <strong>{floorName(run.floor)}</strong>
+          <em>{DUNGEONS[run.dungeon].name}</em>
+        </div>
+        <div className="turn-hud-right">
+          <span>回合 {run.turn}</span>
+          <span>{run.bossArena ? "目标 Boss" : `剩余敌人 ${aliveCount}`}</span>
+          <button type="button" onClick={newRun}>退出</button>
+        </div>
+      </header>
+
+      <main className="turn-layout">
+        <aside className="turn-panel turn-player">
+          <div className="turn-player-head">
+            <div className="turn-player-portrait"><HunterPortrait classId={klass.id} /></div>
+            <div>
+              <h2>{run.player.name}</h2>
+              <em style={{ color: klass.color }}>{klass.name}</em>
+            </div>
+          </div>
+          <div className="turn-vital"><span>生命</span><Bar value={run.player.hp} max={run.player.maxHp} variant="hp" /></div>
+          <div className="turn-vital"><span>魔力</span><Bar value={run.player.mp} max={run.player.maxMp} variant="mp" /></div>
+          <div className="turn-stats">
+            <div><Icon name="sword" size={14} /><span>攻击</span><b>{run.player.atk}</b></div>
+            <div><Icon name="flame" size={14} /><span>魔力</span><b>{run.player.mag}</b></div>
+            <div><Icon name="shield" size={14} /><span>物抗</span><b>{run.player.physRes}%</b></div>
+            <div><Icon name="eye" size={14} /><span>魔抗</span><b>{run.player.magicRes}%</b></div>
+            <div><Icon name="coin" size={14} /><span>金币</span><b>{run.player.gold}</b></div>
+            <div><Icon name="potion" size={14} /><span>药剂</span><b>{run.player.potions}</b></div>
+          </div>
+          <div className="turn-passive-box"><span>被动</span><p>{klass.passive}</p></div>
+          <div className="turn-keys">钥匙 <b>{run.player.keys}</b> · 护盾 <b>{run.player.shield}</b></div>
+        </aside>
+
+        <section className="turn-stage">
+          {run.bossArena ? (
+            <div className="turn-boss-arena">
+              <div className="turn-arena-label">TARGET BOSS</div>
+              <div className={`turn-boss-card ${target ? "is-target" : ""}`}>
+                <Icon name="crown" size={54} />
+                <h2>{target?.name ?? DUNGEONS[run.dungeon].boss}</h2>
+                <p>{DUNGEONS[run.dungeon].desc}</p>
+                <Bar value={target?.hp ?? 0} max={target?.maxHp ?? 1} variant="hp" />
+                <div className="turn-boss-stats">
+                  <span>物抗 {target?.physRes ?? 0}%</span>
+                  <span>魔抗 {target?.magicRes ?? 0}%</span>
+                  <span>特殊技 每 3 回合</span>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="turn-grid-wrap">
+              <div className="turn-grid">
+                {run.tiles.map((tile) => {
+                  const monster = tile.monsterId ? run.monsters[tile.monsterId] : null;
+                  const blocked = !tile.revealed && isBlocked(run, tile.x, tile.y);
+                  const revealable = canReveal(run, tile);
+                  const isTarget = monster && run.selectedId === monster.id;
+                  return (
+                    <button
+                      key={tile.index}
+                      type="button"
+                      className={`turn-tile ${tile.revealed ? "is-open" : ""} ${tile.kind === "stairs" ? "is-stairs" : ""} ${tile.kind === "chest" ? "is-chest" : ""} ${blocked ? "is-blocked" : ""} ${revealable ? "is-revealable" : ""} ${isTarget ? "is-target" : ""}`}
+                      onClick={() => {
+                        if (!tile.revealed) {
+                          if (!revealable) return;
+                          act(revealTile(run, tile.index));
+                        } else if (monster?.alive) {
+                          act(selectMonster(run, monster.id));
+                        }
+                      }}
+                      disabled={!tile.revealed && !revealable}
+                    >
+                      {!tile.revealed ? (
+                        <span className="turn-tile-hidden">{blocked ? "锁" : "?"}</span>
+                      ) : monster?.alive ? (
+                        <span className="turn-monster">
+                          <Icon name={monster.glyph} size={26} />
+                          <i className="turn-monster-hp"><span style={{ width: `${(monster.hp / monster.maxHp) * 100}%` }} /></i>
+                          <em>{monster.name.replace("（精英）", "")}</em>
+                          {run.selectedId === monster.id && <b className="turn-reticle">◎</b>}
+                        </span>
+                      ) : tile.kind === "stairs" ? (
+                        <span className="turn-stairs"><Icon name="stairs" size={24} /><em>楼梯</em></span>
+                      ) : tile.kind === "chest" ? (
+                        <span className="turn-chest"><Icon name="chest" size={24} /><em>宝箱</em></span>
+                      ) : tile.kind === "start" ? (
+                        <span className="turn-start-tile">入口</span>
+                      ) : (
+                        <span className="turn-empty" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="turn-legend">4 邻接翻格 · 活怪封锁 8 格 · 点击已翻开怪物选中</div>
+            </div>
+          )}
+        </section>
+
+        <aside className="turn-panel turn-side">
+          <div className="turn-target">
+            <div className="turn-side-title">目标 / TARGET</div>
+            {target ? (
+              <>
+                <div className="turn-target-name"><Icon name={target.glyph} size={20} /> {target.name}</div>
+                <Bar value={target.hp} max={target.maxHp} variant="hp" />
+                <div className="turn-target-stats">
+                  <span>攻击 {target.atk}</span>
+                  <span>物抗 {target.physRes}%</span>
+                  <span>魔抗 {target.magicRes}%</span>
+                  <span>反击 {Math.round(target.counterRate * 100)}%</span>
+                </div>
+                <p className="turn-target-lore">{target.lore}</p>
+              </>
+            ) : (
+              <p className="turn-muted">点击一个已翻开的怪物选中。</p>
+            )}
+          </div>
+          <div className="turn-log">
+            <div className="turn-side-title">深渊日志 / LOG</div>
+            {run.log.slice(0, 12).map((entry) => (
+              <div key={entry.id} className={`turn-log-line is-${entry.tone}`}>{entry.text}</div>
+            ))}
+          </div>
+        </aside>
+      </main>
+
+      <footer className="turn-actions">
+        <button type="button" className="turn-action is-primary" disabled={!target?.alive || run.phase !== "explore"} onClick={() => act(basicAttack(run))}>
+          <b>1</b><span>普通攻击</span><em>会被反击</em>
+        </button>
+        {selectedSkills.map((skill, index) => {
+          const needsTarget = skill.kind === "damage" || skill.kind === "control";
+          const disabled = run.phase !== "explore" || run.player.mp < skill.mp || (needsTarget && !target?.alive);
+          return (
+            <button key={skill.id} type="button" className="turn-action" disabled={disabled} onClick={() => act(castSkill(run, index))}>
+              <b>{index + 2}</b><span>{skill.name}</span><em>{skill.mp} MP</em>
+            </button>
+          );
+        })}
+        <button type="button" className="turn-action" disabled={run.player.potions <= 0 || run.phase !== "explore"} onClick={() => act(drinkPotion(run))}>
+          <b>4</b><span>药剂</span><em>{run.player.potions} 瓶</em>
+        </button>
+        <button type="button" className="turn-action is-descend" disabled={!canDescend} onClick={() => act(descend(run))}>
+          <b>↓</b><span>下一层</span><em>{stairs ? (run.player.keys > 0 ? "可用" : "需要钥匙") : "未找到楼梯"}</em>
+        </button>
+        <div className="turn-hint">每次操作推进 1 回合 · 技能不触发反击</div>
+      </footer>
+
+      {run.phase !== "explore" && (
+        <div className="turn-result">
+          <div>
+            <span>{run.phase === "victory" ? "BOUNTY CLAIMED" : "HUNTER DOWN"}</span>
+            <h2>{run.phase === "victory" ? "目标已击杀" : "你倒在了深渊里"}</h2>
+            <p>到达第 {run.floor} 层 · 击杀 {Object.values(run.monsters).filter((m) => !m.alive).length} · 金币 {run.player.gold}</p>
+            <button type="button" onClick={newRun}>返回营地</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
