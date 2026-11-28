@@ -5,7 +5,7 @@ import { ORIGINAL_PACKAGE_ID, PACKAGE_ID } from "../constants";
 import { beginGoogleLogin, getZkLoginAddress, getZkLoginKeypair, zkLoginConfigured } from "../auth/zklogin";
 import type { ClassId } from "../game/types";
 import {
-  BOSS_AFFIXES, CLASSES, DUNGEONS, SCROLLS, TALENTS, basicAttack, buyShopItem, canReveal, castScroll,
+  BOSS_AFFIXES, BOSS_VARIANTS, CLASSES, DUNGEONS, SCROLLS, TALENTS, basicAttack, buyShopItem, canReveal, castScroll,
   shopStock, castSkill, chooseTalent, currentMonster, descend, drinkPotion, floorName,
   isBlocked, revealTile, selectMonster, startRun,
   type DungeonId, type EquipmentBonus, type TurnRun,
@@ -313,6 +313,12 @@ export default function TurnGame() {
                   <span>物抗 {target?.physRes ?? 0}%</span>
                   <span>魔抗 {target?.magicRes ?? 0}%</span>
                   <span>特殊技 每 3 回合</span>
+                </div>
+                <div className="turn-boss-variant">
+                  {(() => {
+                    const variant = BOSS_VARIANTS[run.dungeon].find((v) => v.id === run.bossVariant);
+                    return variant ? `${variant.name}：${variant.desc}` : "";
+                  })()}
                 </div>
                 <div className="turn-boss-affixes">
                   {run.bossAffixes.map((id) => {

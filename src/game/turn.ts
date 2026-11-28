@@ -147,6 +147,7 @@ export interface TurnRun {
   eliteArena: boolean;
   pendingTalent: boolean;
   bossAffixes: string[];
+  bossVariant: string;
   shopBought: number[];
 }
 
@@ -196,6 +197,21 @@ const NORMAL_NAMES = ["腐化黏菌", "穴居蝠", "豺狼人斥候", "骷髅矿
 const NORMAL_GLYPHS: Glyph[] = ["slime", "bat", "claw", "skull", "spider", "ghost", "golem", "flame"];
 const ELITE_NAMES = ["裂牙狼王", "烛火监工", "潮汐守卫", "碎石魔像", "腐翼女巫", "铁钩船长", "灰烬执事", "深渊猎犬", "无面矿工", "枯木守卫"];
 const ELITE_GLYPHS: Glyph[] = ["wolf", "flame", "eye", "golem", "ghost", "claw", "skull", "wolf", "golem", "spider"];
+export const BOSS_VARIANTS: Record<DungeonId, { id: string; name: string; desc: string }[]> = {
+  abyss: [
+    { id: "rift", name: "裂隙震荡", desc: "特殊技造成额外魔法伤害。" },
+    { id: "drain", name: "生命虹吸", desc: "特殊技命中时回复自身生命。" },
+  ],
+  stone: [
+    { id: "quake", name: "山崩", desc: "特殊技造成高额物理伤害。" },
+    { id: "ward", name: "岩壁", desc: "特殊技命中后获得护盾。" },
+  ],
+  pirate: [
+    { id: "barrage", name: "炮击", desc: "特殊技造成高额物理伤害。" },
+    { id: "powder", name: "火药", desc: "特殊技命中后点燃灼烧。" },
+  ],
+};
+
 export const BOSS_AFFIXES: { id: string; name: string; desc: string; hpPct?: number; atkPct?: number; physRes?: number; magicRes?: number; interval?: number }[] = [
   { id: "frenzy", name: "狂暴", desc: "攻击 +20%", atkPct: 0.2 },
   { id: "stonehide", name: "石肤", desc: "物抗 +15%", physRes: 15 },
@@ -338,6 +354,9 @@ function createBossArena(run: TurnRun): void {
     interval = Math.max(2, interval + (affix.interval ?? 0));
   }
   run.bossAffixes = affixes.map((a) => a.id);
+  const variants = BOSS_VARIANTS[run.dungeon];
+  run.bossVariant = variants[Math.floor(next(run) * variants.length)].id;
+  const variant = variants.find((v) => v.id === run.bossVariant);
   const boss: TurnMonster = {
     id: "boss", name: dungeon.boss, glyph: "crown", kind: "boss",
     hp, maxHp: hp, atk,
@@ -347,7 +366,7 @@ function createBossArena(run: TurnRun): void {
   };
   run.monsters[boss.id] = boss;
   run.selectedId = "boss";
-  log(run, `${dungeon.boss} 出现在你面前。词条：${affixes.map((a) => a.name).join(" / ")}。`, "epic");
+  log(run, `${dungeon.boss} 出现在你面前。词条：${affixes.map((a) => a.name).join(" / ")}；技能：${variant?.name ?? "未知"}。`, "epic");
 }
 
 export interface EquipmentBonus {
@@ -381,6 +400,7 @@ export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()
     eliteArena: false,
     pendingTalent: false,
     bossAffixes: [],
+    bossVariant: "",
     shopBought: [],
   };
   run.player.atk += bonus.atk ?? 0;
@@ -403,6 +423,7 @@ function clone(run: TurnRun): TurnRun {
     monsters: Object.fromEntries(Object.entries(run.monsters).map(([id, m]) => [id, { ...m }])),
     log: [...run.log],
     bossAffixes: [...run.bossAffixes],
+    bossVariant: run.bossVariant,
     shopBought: [...run.shopBought],
   };
 }
@@ -461,9 +482,26 @@ function monsterAct(run: TurnRun, m: TurnMonster) {
   }
   if (m.kind === "boss") {
     const special = run.turn % 3 === 0;
-    const raw = m.atk * (special ? 2.1 : 1.1);
+    let raw = m.atk * (special ? 2.1 : 1.1);
+    if (special && (run.bossVariant === "rift" || run.bossVariant === "quake" || run.bossVariant === "barrage")) raw *= 1.15;
     damagePlayer(run, raw, m.attackType, `${m.name}${special ? "的特殊技" : "的攻击"}`);
     log(run, `${m.name} ${special ? "释放特殊技" : "出手"}。`, special ? "epic" : "bad");
+    if (special && run.bossVariant === "drain") {
+      const heal = Math.round(m.maxHp * 0.06);
+      m.hp = Math.min(m.maxHp, m.hp + heal);
+      log(run, `${m.name} 虹吸了 ${heal} 点生命。`, "bad");
+    }
+    if (special && run.bossVariant === "ward") {
+      m.physRes += 5;
+      m.magicRes += 5;
+      log(run, `${m.name} 的岩壁变得更厚。`, "bad");
+    }
+    if (special && run.bossVariant === "powder") {
+      m.burn = 0;
+      run.player.hp = Math.max(0, run.player.hp - 4);
+      log(run, `${m.name} 的火药灼烧了你。`, "bad");
+      if (run.player.hp <= 0) run.phase = "defeat";
+    }
     m.nextTurn = run.turn + 3;
   } else if (m.kind === "ranged") {
     damagePlayer(run, m.atk, m.attackType, `${m.name}的远程攻击`);

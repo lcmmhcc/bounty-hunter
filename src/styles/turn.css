@@ -1265,3 +1265,10 @@
   color: #9d907b;
   font-size: 10px;
 }
+
+.turn-boss-variant {
+  margin-top: 10px;
+  color: #b9a18f;
+  font-size: 10px;
+  line-height: 1.6;
+}
