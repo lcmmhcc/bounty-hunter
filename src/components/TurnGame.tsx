@@ -154,14 +154,15 @@ export default function TurnGame() {
         const owned = await grpcClient.listOwnedObjects({
           owner: zkAddress,
           type: `${PACKAGE_ID}::run::Run`,
-          limit: 1,
+          limit: 20,
         });
-        const runId = owned.objects[0]?.objectId;
+        const latest = [...owned.objects].sort((a, b) => Number(b.version) - Number(a.version))[0];
+        const runId = latest?.objectId;
         let seed = Date.now();
         if (runId) {
           const object = await grpcClient.getObject({ objectId: runId, include: { json: true } });
           const fields = object.object.json as { seed?: string | number } | null;
-          seed = Number(fields?.seed ?? seed);
+          seed = fields?.seed !== undefined ? Number(BigInt(fields.seed) & 0xffffffffn) : seed;
           setChainRunId(runId);
         }
         setRun(startRun(classId, dungeon, seed, forgeBonus()));
