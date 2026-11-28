@@ -5,7 +5,7 @@ import { ORIGINAL_PACKAGE_ID, PACKAGE_ID } from "../constants";
 import { beginGoogleLogin, getZkLoginAddress, getZkLoginKeypair, zkLoginConfigured } from "../auth/zklogin";
 import type { ClassId } from "../game/types";
 import {
-  BOSS_AFFIXES, BOSS_VARIANTS, CLASSES, DUNGEONS, SCROLLS, TALENTS, basicAttack, buyShopItem, canReveal, castScroll,
+  BOSS_AFFIXES, BOSS_VARIANTS, CLASSES, DUNGEONS, SCROLLS, TALENTS, TEMP_GEAR, basicAttack, buyShopItem, canReveal, castScroll,
   shopStock, castSkill, chooseTalent, currentMonster, descend, drinkPotion, floorName,
   isBlocked, revealTile, selectMonster, startRun,
   type DungeonId, type EquipmentBonus, type TurnRun,
@@ -311,6 +311,13 @@ export default function TurnGame() {
           </div>
           <div className="turn-passive-box"><span>被动</span><p>{klass.passive}</p></div>
           <div className="turn-keys">钥匙 <b>{run.player.keys}</b> · 护盾 <b>{run.player.shield}</b></div>
+          <div className="turn-gear">
+            <span>临时装备</span>
+            {(["weapon", "armor", "trinket"] as const).map((slot) => {
+              const gear = run.player.gear[slot] ? TEMP_GEAR.find((g) => g.id === run.player.gear[slot]) : null;
+              return <b key={slot}>{slot === "weapon" ? "武器" : slot === "armor" ? "护甲" : "护符"}：{gear?.name ?? "—"}</b>;
+            })}
+          </div>
           <div className="turn-scrolls">
             <span>卷轴 {run.player.scrolls.length}/4</span>
             {run.player.scrolls.length === 0 && <em>宝箱/精英掉落</em>}

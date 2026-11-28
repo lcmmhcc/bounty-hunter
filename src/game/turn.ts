@@ -7,6 +7,29 @@ export type MonsterKind = "normal" | "ranged" | "elite" | "boss";
 export type TileKind = "start" | "empty" | "monster" | "chest" | "stairs";
 export type ScrollId = "fire" | "frost" | "heal" | "ward";
 export type TalentId = "power" | "vitality" | "focus";
+export type GearSlot = "weapon" | "armor" | "trinket";
+
+export interface TempGear {
+  id: string;
+  name: string;
+  slot: GearSlot;
+  desc: string;
+  atk?: number;
+  mag?: number;
+  hp?: number;
+  crit?: number;
+  physRes?: number;
+  magicRes?: number;
+}
+
+export const TEMP_GEAR: TempGear[] = [
+  { id: "rusty-blade", name: "锈蚀短刃", slot: "weapon", desc: "攻击 +3", atk: 3 },
+  { id: "ember-edge", name: "余烬锋刃", slot: "weapon", desc: "攻击 +5，暴击 +2%", atk: 5, crit: 0.02 },
+  { id: "scrap-plate", name: "拼接甲片", slot: "armor", desc: "最大生命 +10，物抗 +3%", hp: 10, physRes: 3 },
+  { id: "shadow-cloak", name: "影纹斗篷", slot: "armor", desc: "魔抗 +4%", magicRes: 4 },
+  { id: "bone-charm", name: "骨制护符", slot: "trinket", desc: "暴击 +3%", crit: 0.03 },
+  { id: "mana-orb", name: "微光法珠", slot: "trinket", desc: "魔力 +3，最大魔力 +4", mag: 3 },
+];
 
 export interface TurnSkill {
   id: string;
@@ -129,6 +152,7 @@ export interface TurnPlayer {
   passiveUsed: boolean;
   scrolls: ScrollId[];
   talents: TalentId[];
+  gear: Partial<Record<GearSlot, string>>;
 }
 
 export interface TurnRun {
@@ -389,7 +413,7 @@ export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()
     player: {
       classId, name: "无名猎人", hp: klass.hp, maxHp: klass.hp, mp: klass.mp, maxMp: klass.mp,
       atk: klass.atk, mag: klass.mag, crit: klass.crit, physRes: klass.physRes, magicRes: klass.magicRes,
-      gold: 40, potions: 3, keys: 0, shield: 0, basicCount: 0, passiveUsed: false, scrolls: [], talents: [],
+      gold: 40, potions: 3, keys: 0, shield: 0, basicCount: 0, passiveUsed: false, scrolls: [], talents: [], gear: {},
     },
     tiles: [],
     monsters: {},
@@ -418,7 +442,7 @@ export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()
 function clone(run: TurnRun): TurnRun {
   return {
     ...run,
-    player: { ...run.player, scrolls: [...run.player.scrolls], talents: [...run.player.talents] },
+    player: { ...run.player, scrolls: [...run.player.scrolls], talents: [...run.player.talents], gear: { ...run.player.gear } },
     tiles: run.tiles.map((t) => ({ ...t })),
     monsters: Object.fromEntries(Object.entries(run.monsters).map(([id, m]) => [id, { ...m }])),
     log: [...run.log],
@@ -526,6 +550,35 @@ function advanceTurn(run: TurnRun) {
   }
 }
 
+function equipGear(run: TurnRun, gear: TempGear): void {
+  const p = run.player;
+  const old = p.gear[gear.slot] ? TEMP_GEAR.find((g) => g.id === p.gear[gear.slot]) : null;
+  if (old) {
+    p.atk -= old.atk ?? 0;
+    p.mag -= old.mag ?? 0;
+    p.maxHp -= old.hp ?? 0;
+    p.hp = Math.min(p.hp, p.maxHp);
+    p.crit -= old.crit ?? 0;
+    p.physRes -= old.physRes ?? 0;
+    p.magicRes -= old.magicRes ?? 0;
+  }
+  p.atk += gear.atk ?? 0;
+  p.mag += gear.mag ?? 0;
+  p.maxHp += gear.hp ?? 0;
+  p.hp += gear.hp ?? 0;
+  p.crit += gear.crit ?? 0;
+  p.physRes += gear.physRes ?? 0;
+  p.magicRes += gear.magicRes ?? 0;
+  p.gear[gear.slot] = gear.id;
+  log(run, `装备 ${gear.name}（${gear.desc}）。`, "good");
+}
+
+function dropGear(run: TurnRun): void {
+  const candidates = TEMP_GEAR.filter((gear) => !run.player.gear[gear.slot]);
+  if (!candidates.length) return;
+  equipGear(run, pick(run, candidates));
+}
+
 function killMonster(run: TurnRun, m: TurnMonster) {
   m.alive = false;
   m.hp = 0;
@@ -537,6 +590,7 @@ function killMonster(run: TurnRun, m: TurnMonster) {
   }
   run.player.gold += 8 + run.floor;
   if (m.kind === "elite" || m.kind === "boss") {
+    dropGear(run);
     if (run.player.scrolls.length < 4) {
       const scroll = pick(run, Object.keys(SCROLLS) as ScrollId[]);
       run.player.scrolls.push(scroll);
@@ -574,6 +628,7 @@ export function revealTile(run: TurnRun, index: number): TurnRun {
   } else if (tile.kind === "chest") {
     nextRun.player.gold += tile.gold ?? 0;
     if (tile.potion) nextRun.player.potions += 1;
+    if (next(nextRun) < 0.35) dropGear(nextRun);
     let foundScroll = false;
     if (nextRun.player.scrolls.length < 4 && next(nextRun) < 0.45) {
       const scroll = pick(nextRun, Object.keys(SCROLLS) as ScrollId[]);

@@ -1299,3 +1299,25 @@
   color: #cbb892;
   font-weight: 500;
 }
+
+.turn-gear {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.turn-gear > span {
+  width: 100%;
+  color: var(--turn-gold);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+}
+
+.turn-gear b {
+  color: #948773;
+  font-size: 9px;
+  font-weight: 500;
+}
