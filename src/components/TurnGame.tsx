@@ -40,6 +40,8 @@ export default function TurnGame() {
   const [chainStartMsg, setChainStartMsg] = useState("");
   const [chainRunId, setChainRunId] = useState<string | null>(null);
   const [chainSyncMsg, setChainSyncMsg] = useState("");
+  const [chainSynced, setChainSynced] = useState(false);
+  const [chainNextSeed, setChainNextSeed] = useState<number | null>(null);
   const [armedSkill, setArmedSkill] = useState<number | null>(null);
   const [combatMsg, setCombatMsg] = useState("");
   const [fx, setFx] = useState<CombatFx | null>(null);
@@ -381,12 +383,14 @@ export default function TurnGame() {
         const updated = await grpcClient.getObject({ objectId: chainRunId, include: { json: true } });
         const fields = updated.object.json as { seed?: string | number } | null;
         const nextSeed = fields?.seed !== undefined ? Number(BigInt(fields.seed) & 0xffffffffn) : null;
+        setChainNextSeed(nextSeed);
+        setChainSynced(true);
         setChainSyncMsg(`链上本层成功：${digest.slice(0, 12)}…${nextSeed !== null ? " seed 已同步" : ""}`);
         return nextSeed;
       } else {
         await new Promise<void>((resolve, reject) => {
           signAndExecute({ transactionBlock: tx }, {
-            onSuccess: (result) => { setChainSyncMsg(`链上本层成功：${result.digest.slice(0, 12)}…`); resolve(); },
+            onSuccess: (result) => { setChainSyncMsg(`链上本层成功：${result.digest.slice(0, 12)}…`); setChainSynced(true); resolve(); },
             onError: reject,
           });
         });
@@ -401,11 +405,15 @@ export default function TurnGame() {
   const allDead = Object.values(run.monsters).every((m) => !m.alive);
   const goNext = async () => {
     let seed = run.seed;
-    if (chainRunId && allDead) {
+    if (chainRunId && allDead && !chainSynced) {
       const nextSeed = await syncFloor();
       if (nextSeed === null) return;
       seed = nextSeed;
+    } else if (chainSynced && chainNextSeed !== null) {
+      seed = chainNextSeed;
     }
+    setChainSynced(false);
+    setChainNextSeed(null);
     sfx.descend();
     act(descend({ ...run, seed }));
   };
@@ -542,6 +550,8 @@ export default function TurnGame() {
     setArmedSkill(null);
     setFx(null);
     setPlayerFx(null);
+    setChainSynced(false);
+    setChainNextSeed(null);
     setRun(null);
     setScreen("title");
   };
@@ -561,8 +571,8 @@ export default function TurnGame() {
           <span>回合 {run.turn}</span>
           <span>{run.bossArena ? "目标 Boss" : `剩余敌人 ${aliveCount}`}</span>
           {chainRunId && (
-            <button type="button" className="turn-sync-btn" onClick={() => { void syncFloor(); }} title="链上演练：提交 bench_complete_floor">
-              链上本层
+            <button type="button" className="turn-sync-btn" disabled={chainSynced} onClick={() => { void syncFloor(); }} title="链上演练：提交 bench_complete_floor">
+              {chainSynced ? "已提交" : "链上本层"}
             </button>
           )}
           <button type="button" onClick={newRun}>退出</button>
