@@ -520,13 +520,17 @@
 }
 
 /* A locked tile should read as a card back, not a repeated "锁" label. */
-.turn-tile.is-blocked .turn-card-state { display: none; }
+.turn-tile.is-blocked { cursor: help; }
+.turn-tile.is-blocked .turn-card-state {
+  color: #ff9b84;
+  border-color: rgba(255, 100, 80, 0.45);
+  background: rgba(45, 12, 8, 0.8);
+}
 .turn-tile.is-blocked .turn-card-rune {
   color: rgba(190, 110, 100, 0.52);
   text-shadow: 0 0 10px rgba(170, 50, 40, 0.45);
 }
 .turn-tile.is-blocked:hover .turn-card-rune { color: #ff9b84; }
-.turn-tile.is-blocked:hover .turn-card-state { display: inline-block; }
 
 /* Desktop title should fit above the fold like a game lobby, not require scrolling. */
 .turn-title {

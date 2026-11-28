@@ -480,18 +480,9 @@ function hasRevealedNeighbor(run: TurnRun, tile: TurnTile): boolean {
   return run.tiles.some((t) => t.revealed && Math.abs(t.x - tile.x) + Math.abs(t.y - tile.y) === 1);
 }
 
-function hasOpenFrontier(run: TurnRun): boolean {
-  return run.tiles.some((tile) =>
-    !tile.revealed && hasRevealedNeighbor(run, tile) && !isBlocked(run, tile.x, tile.y),
-  );
-}
-
 export function canReveal(run: TurnRun, tile: TurnTile): boolean {
   if (tile.revealed || !hasRevealedNeighbor(run, tile)) return false;
-  if (!isBlocked(run, tile.x, tile.y)) return true;
-  // 8-block can otherwise seal every frontier. Let the player force one
-  // blocked tile only when no unblocked frontier remains.
-  return !hasOpenFrontier(run);
+  return !isBlocked(run, tile.x, tile.y);
 }
 
 function damagePlayer(run: TurnRun, raw: number, type: DamageType, source: string): boolean {

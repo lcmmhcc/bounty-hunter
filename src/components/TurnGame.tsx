@@ -528,6 +528,8 @@ export default function TurnGame() {
         return;
       }
       if (canReveal(run, run.tiles[tile.index])) { sfx.step(); act(revealTile(run, tile.index)); }
+      else if (isBlocked(run, run.tiles[tile.index].x, run.tiles[tile.index].y)) setCombatMsg("这张卡被相邻活怪封锁：先击杀它，再翻这张卡");
+      else setCombatMsg("只能翻开与已探索区域四邻接的格子");
       return;
     }
     const monster = tile.monsterId ? run.monsters[tile.monsterId] : null;
@@ -683,14 +685,14 @@ export default function TurnGame() {
                       type="button"
                       className={`turn-tile ${tile.revealed ? "is-open" : ""} ${tile.kind === "stairs" ? "is-stairs" : ""} ${tile.kind === "chest" ? "is-chest" : ""} ${blocked ? "is-blocked" : ""} ${revealable ? "is-revealable" : ""} ${isTarget ? "is-target" : ""} ${tile.revealed && tile.kind === "empty" ? "is-empty" : ""} ${monster && fx?.targets.includes(monster.id) ? `is-hit fx-${fx.kind}` : ""}`}
                       data-kind={tile.kind}
-                      title={!tile.revealed ? (blocked ? (revealable ? "被封锁：可强行破开" : "被怪物封锁") : "未探索") : undefined}
+                      title={!tile.revealed ? (blocked ? "被相邻活怪封锁：击杀它后解锁" : "未探索") : undefined}
                       onClick={() => tileAction(tile)}
-                      disabled={!tile.revealed && !revealable}
+                      disabled={!tile.revealed && !revealable && !blocked}
                     >
                       {!tile.revealed ? (
                         <span className="turn-tile-hidden">
                           <span className="turn-card-rune">✦</span>
-                          <span className="turn-card-state">{blocked ? (revealable ? "破" : "锁") : "?"}</span>
+                          <span className="turn-card-state">{blocked ? "封锁" : "?"}</span>
                         </span>
                       ) : monster && (monster.alive || fx?.targets.includes(monster.id)) ? (
                         <span className={`turn-monster ${monster.kind}`} data-monster-kind={monster.kind}>
@@ -717,7 +719,7 @@ export default function TurnGame() {
                   );
                 })}
               </div>
-              <div className="turn-legend">4 邻接翻格 · 已翻开活怪封锁 8 格 · 点击已翻开怪物选中</div>
+              <div className="turn-legend">4 邻接翻格 · 封锁 = 相邻有已翻开活怪，击杀后解锁</div>
             </div>
           )}
         </section>
