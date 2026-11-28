@@ -4,7 +4,7 @@ import {
   CLASSES, DUNGEONS, SCROLLS, TALENTS, basicAttack, canReveal, castScroll,
   buyScroll, castSkill, chooseTalent, currentMonster, descend, drinkPotion, floorName,
   isBlocked, revealTile, selectMonster, startRun,
-  type DungeonId, type TurnRun,
+  type DungeonId, type EquipmentBonus, type TurnRun,
 } from "../game/turn";
 import { HunterPortrait, Icon } from "./Icons";
 import { Bar } from "./ui";
@@ -16,12 +16,32 @@ export default function TurnGame() {
   const [dungeon, setDungeon] = useState<DungeonId>("abyss");
   const [run, setRun] = useState<TurnRun | null>(null);
   const [forgeOpen, setForgeOpen] = useState(false);
-  const [badgePoints, setBadgePoints] = useState(0);
-  const [forged, setForged] = useState<string[]>([]);
+  const [badgePoints, setBadgePoints] = useState(() => Number(window.localStorage.getItem("abyss:badgePoints") ?? 0));
+  const [forged, setForged] = useState<string[]>(() => {
+    try { return JSON.parse(window.localStorage.getItem("abyss:forged") ?? "[]") as string[]; } catch { return []; }
+  });
+
+  const forgeBonus = (): EquipmentBonus => {
+    const bonus: EquipmentBonus = {};
+    if (forged.includes("ashen-blade")) { bonus.atk = (bonus.atk ?? 0) + 6; bonus.crit = (bonus.crit ?? 0) + 0.04; }
+    if (forged.includes("tide-piercer")) { bonus.atk = (bonus.atk ?? 0) + 4; bonus.mag = (bonus.mag ?? 0) + 2; }
+    if (forged.includes("iron-vow")) { bonus.maxHp = (bonus.maxHp ?? 0) + 18; bonus.physRes = (bonus.physRes ?? 0) + 5; }
+    if (forged.includes("abyss-hide")) { bonus.magicRes = (bonus.magicRes ?? 0) + 8; }
+    if (forged.includes("hunter-sigil")) { bonus.crit = (bonus.crit ?? 0) + 0.06; }
+    if (forged.includes("dead-star")) { bonus.mag = (bonus.mag ?? 0) + 4; }
+    return bonus;
+  };
 
   const begin = () => {
-    setRun(startRun(classId, dungeon, Date.now()));
+    setRun(startRun(classId, dungeon, Date.now(), forgeBonus()));
     setScreen("run");
+  };
+
+  const saveMeta = (points: number, items: string[]) => {
+    setBadgePoints(points);
+    setForged(items);
+    window.localStorage.setItem("abyss:badgePoints", String(points));
+    window.localStorage.setItem("abyss:forged", JSON.stringify(items));
   };
 
   if (screen === "title" || !run) {
@@ -102,7 +122,7 @@ export default function TurnGame() {
                 ].map(([id, name, desc]) => (
                   <div key={id}>
                     <div><strong>{name}</strong><em>{desc}</em></div>
-                    <button type="button" disabled={badgePoints < 6 || forged.includes(id)} onClick={() => { setBadgePoints((p) => p - 6); setForged((f) => [...f, id]); }}>
+                    <button type="button" disabled={badgePoints < 6 || forged.includes(id)} onClick={() => saveMeta(badgePoints - 6, [...forged, id])}>
                       {forged.includes(id) ? "已锻造" : "锻造"}
                     </button>
                   </div>
@@ -129,7 +149,7 @@ export default function TurnGame() {
 
   const act = (next: TurnRun) => setRun({ ...next, log: [...next.log] });
   const newRun = () => {
-    if (run?.phase === "victory") setBadgePoints((points) => points + 3);
+    if (run?.phase === "victory") saveMeta(badgePoints + 3, forged);
     setRun(null);
     setScreen("title");
   };

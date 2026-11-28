@@ -316,7 +316,16 @@ function createBossArena(run: TurnRun): void {
   log(run, `${dungeon.boss} 出现在你面前。`, "epic");
 }
 
-export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()): TurnRun {
+export interface EquipmentBonus {
+  atk?: number;
+  mag?: number;
+  maxHp?: number;
+  crit?: number;
+  physRes?: number;
+  magicRes?: number;
+}
+
+export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now(), bonus: EquipmentBonus = {}): TurnRun {
   const klass = CLASSES[classId];
   const run: TurnRun = {
     seed,
@@ -338,6 +347,13 @@ export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()
     eliteArena: false,
     pendingTalent: false,
   };
+  run.player.atk += bonus.atk ?? 0;
+  run.player.mag += bonus.mag ?? 0;
+  run.player.maxHp += bonus.maxHp ?? 0;
+  run.player.hp = run.player.maxHp;
+  run.player.crit += bonus.crit ?? 0;
+  run.player.physRes += bonus.physRes ?? 0;
+  run.player.magicRes += bonus.magicRes ?? 0;
   run.tiles = createTiles(run, 1);
   log(run, "无名猎人踏入深渊。第 10 层有精英，第 20 层是目标 Boss。", "system");
   return run;
