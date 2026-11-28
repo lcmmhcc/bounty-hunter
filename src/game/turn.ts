@@ -132,6 +132,16 @@ export interface TurnLog {
   tone: "info" | "good" | "bad" | "epic" | "system";
 }
 
+export type TurnAction =
+  | { kind: "reveal"; index: number }
+  | { kind: "attack"; target: string }
+  | { kind: "skill"; index: number; target: string | null }
+  | { kind: "scroll"; index: number; scroll: ScrollId }
+  | { kind: "potion" }
+  | { kind: "descend" }
+  | { kind: "talent"; id: TalentId }
+  | { kind: "shop"; index: number };
+
 export interface TurnPlayer {
   classId: ClassId;
   name: string;
@@ -173,6 +183,7 @@ export interface TurnRun {
   bossAffixes: string[];
   bossVariant: string;
   shopBought: number[];
+  actions: TurnAction[];
 }
 
 export const DUNGEONS: Record<DungeonId, { id: DungeonId; name: string; boss: string; desc: string; color: string }> = {
@@ -440,6 +451,7 @@ export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()
     bossAffixes: [],
     bossVariant: "",
     shopBought: [],
+    actions: [],
   };
   run.player.atk += bonus.atk ?? 0;
   run.player.mag += bonus.mag ?? 0;
@@ -463,6 +475,7 @@ function clone(run: TurnRun): TurnRun {
     bossAffixes: [...run.bossAffixes],
     bossVariant: run.bossVariant,
     shopBought: [...run.shopBought],
+    actions: [...run.actions],
   };
 }
 
@@ -622,6 +635,7 @@ export function revealTile(run: TurnRun, index: number): TurnRun {
   const tile = nextRun.tiles[index];
   if (!tile || !canReveal(nextRun, tile)) return run;
   tile.revealed = true;
+  nextRun.actions.push({ kind: "reveal", index });
   log(nextRun, `翻开 (${tile.x + 1}, ${tile.y + 1})。`);
   if (tile.kind === "monster" && tile.monsterId) {
     const m = nextRun.monsters[tile.monsterId];
@@ -682,6 +696,7 @@ export function basicAttack(run: TurnRun): TurnRun {
   const m = nextRun.selectedId ? nextRun.monsters[nextRun.selectedId] : null;
   if (!m || !m.alive || nextRun.phase !== "explore") return run;
   const p = nextRun.player;
+  nextRun.actions.push({ kind: "attack", target: m.id });
   p.basicCount += 1;
   const forceCrit = p.classId === "ranger" && p.basicCount % 3 === 0;
   playerAttackDamage(nextRun, m, p.atk, "physical", forceCrit);
@@ -730,6 +745,7 @@ export function castSkill(run: TurnRun, index: number): TurnRun {
 export function drinkPotion(run: TurnRun): TurnRun {
   if (run.player.potions <= 0 || run.phase !== "explore") return run;
   const nextRun = clone(run);
+  nextRun.actions.push({ kind: "potion" });
   nextRun.player.potions -= 1;
   nextRun.player.hp = Math.min(nextRun.player.maxHp, nextRun.player.hp + Math.round(nextRun.player.maxHp * 0.45));
   log(nextRun, "饮用药剂，恢复生命。", "good");
@@ -746,6 +762,7 @@ export function descend(run: TurnRun): TurnRun {
     if (!stairs || run.player.keys <= 0) return run;
   }
   const nextRun = clone(run);
+  nextRun.actions.push({ kind: "descend" });
   nextRun.floor += 1;
   nextRun.turn = 0;
   nextRun.player.keys = 0;
@@ -789,6 +806,7 @@ export function castScroll(run: TurnRun, index: number): TurnRun {
   const scrollId = run.player.scrolls[index];
   if (!scrollId || run.phase !== "explore") return run;
   const nextRun = clone(run);
+  nextRun.actions.push({ kind: "scroll", index, scroll: scrollId });
   const scroll = SCROLLS[scrollId];
   if (nextRun.player.mp < scroll.mp) {
     log(nextRun, `魔力不足，无法使用 ${scroll.name}。`, "bad");
@@ -833,6 +851,7 @@ export function buyShopItem(run: TurnRun, index: number): TurnRun {
     log(nextRun, "卷轴栏已满。", "bad");
     return nextRun;
   }
+  nextRun.actions.push({ kind: "shop", index });
   nextRun.player.gold -= stock.price;
   nextRun.player.scrolls.push(stock.id);
   nextRun.shopBought.push(index);
@@ -857,6 +876,7 @@ export function buyScroll(run: TurnRun): TurnRun {
 export function chooseTalent(run: TurnRun, id: TalentId): TurnRun {
   if (!run.pendingTalent) return run;
   const nextRun = clone(run);
+  nextRun.actions.push({ kind: "talent", id });
   nextRun.pendingTalent = false;
   nextRun.player.talents.push(id);
   if (id === "power") {

@@ -1317,3 +1317,53 @@
   .turn-monster-portrait { width: 40px; height: 40px; }
   .turn-monster .turn-hp-gem { bottom: 12px; right: 0; }
 }
+
+.turn-replay-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(5, 3, 2, 0.78);
+  backdrop-filter: blur(3px);
+}
+.turn-replay-overlay > div {
+  width: min(760px, 100%);
+  max-height: 82vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px;
+  border: 3px solid #6b4522;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #3b2414, #1a0f09);
+  box-shadow: 0 0 0 2px #e0aa55, 0 0 0 6px #1a0e07, 0 30px 80px rgba(0, 0, 0, 0.8);
+}
+.turn-replay-overlay > div > span { color: #e8b65c; font-size: 10px; letter-spacing: 0.2em; }
+.turn-replay-overlay h2 { margin: 0; color: #f4d79a; font-family: "Songti SC", serif; }
+.turn-replay-overlay p { margin: 0; color: #b99b72; font-size: 11px; }
+.turn-replay-overlay pre {
+  flex: 1;
+  min-height: 180px;
+  overflow: auto;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #5b3b21;
+  border-radius: 6px;
+  background: #100906;
+  color: #d8bd94;
+  font-size: 10px;
+  line-height: 1.5;
+}
+.turn-replay-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.turn-replay-actions button {
+  padding: 6px 12px;
+  border: 1px solid #b98545;
+  border-radius: 4px;
+  background: #2a170d;
+  color: #f0cf9c;
+  cursor: pointer;
+}

@@ -42,6 +42,7 @@ export default function TurnGame() {
   const [chainSyncMsg, setChainSyncMsg] = useState("");
   const [chainSynced, setChainSynced] = useState(false);
   const [chainNextSeed, setChainNextSeed] = useState<number | null>(null);
+  const [replayOpen, setReplayOpen] = useState(false);
   const [armedSkill, setArmedSkill] = useState<number | null>(null);
   const [combatMsg, setCombatMsg] = useState("");
   const [fx, setFx] = useState<CombatFx | null>(null);
@@ -414,6 +415,7 @@ export default function TurnGame() {
     }
     setChainSynced(false);
     setChainNextSeed(null);
+    setReplayOpen(false);
     sfx.descend();
     act(descend({ ...run, seed }));
   };
@@ -554,6 +556,7 @@ export default function TurnGame() {
     setPlayerFx(null);
     setChainSynced(false);
     setChainNextSeed(null);
+    setReplayOpen(false);
     setRun(null);
     setScreen("title");
   };
@@ -572,6 +575,9 @@ export default function TurnGame() {
           {chainSyncMsg && <span className="turn-sync-msg">{chainSyncMsg}</span>}
           <span>回合 {run.turn}</span>
           <span>{run.bossArena ? "目标 Boss" : `剩余敌人 ${aliveCount}`}</span>
+          <button type="button" className="turn-sync-btn" onClick={() => setReplayOpen(true)} title="查看本局真实动作序列">
+            动作 {run.actions.length}
+          </button>
           {chainRunId && (
             <button type="button" className="turn-sync-btn" disabled={chainSynced} onClick={() => { void syncFloor(); }} title="链上演练：提交 bench_complete_floor">
               {chainSynced ? "已提交" : "链上本层"}
@@ -786,6 +792,21 @@ export default function TurnGame() {
         </button>
         <div className="turn-hint">每次操作推进 1 回合 · 技能不触发反击</div>
       </footer>
+
+      {replayOpen && (
+        <div className="turn-replay-overlay">
+          <div>
+            <span>REPLAY DATA</span>
+            <h2>本局动作序列</h2>
+            <p>共 {run.actions.length} 个动作；这是后续 Move 回放的输入格式。</p>
+            <pre>{JSON.stringify(run.actions.slice(-120), null, 2)}</pre>
+            <div className="turn-replay-actions">
+              <button type="button" onClick={() => { void navigator.clipboard?.writeText(JSON.stringify(run.actions)); }}>复制 JSON</button>
+              <button type="button" onClick={() => setReplayOpen(false)}>关闭</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {shopOpen && (
         <div className="turn-shop-overlay">
