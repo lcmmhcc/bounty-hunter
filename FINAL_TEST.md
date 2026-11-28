@@ -1,0 +1,131 @@
+# Abyss Bounty 验收记录
+
+日期：2026-11-29
+
+## 1. 前端构建
+
+```text
+npm run build   ✅
+npm run lint    ✅ 0 warnings
+```
+
+## 2. 本地 20 层模拟
+
+```text
+npm run sim
+```
+
+结果：
+
+```json
+{
+  "phase": "victory",
+  "floor": 20,
+  "steps": 759,
+  "hp": 187,
+  "maxHp": 274
+}
+```
+
+该模拟覆盖：
+
+- 5×6 地图；
+- 普通层 / 10 层精英竞技场 / 20 层 Boss；
+- 4 只普通怪 + 钥匙 / 楼梯 / 宝箱 / 彩蛋；
+- 普攻、技能、药剂、卷轴、天赋；
+- 商店 / 锻造后的属性加成。
+
+## 3. Move 单元测试
+
+```bash
+cd move
+HOME=... /tmp/sui-bin/sui move test
+```
+
+结果：
+
+```text
+Test result: OK. Total tests: 10; passed: 10; failed: 0
+```
+
+覆盖：
+
+- `run::complete_floor` 推进、非法目标、未清层拒绝；
+- `equipment::forge` 6 点成功、3 点拒绝、非法槽位拒绝；
+- settlement 有效回执、过期、他人、重放拒绝。
+
+## 4. zkLogin + Testnet
+
+已在浏览器完成：
+
+- Google zkLogin 登录；
+- zkLogin 地址：
+  `0x8648867bcb78f18f3763cf4a2d5be59157fd68d8c1d192a134cb78ffe2ea874c`
+- Testnet gas：0.4 SUI；
+- `start_run` + 20 次 `bench_complete_floor`，共 21 笔交易；
+- 最终 Run：
+  `0x45ad1942cae244f8a8585c403b103146bd3d715f95c9cd8ef5d203c77631c6b9`
+- 最终状态：
+  `floor=20, status=1, kills=100, perfect_floors=20`
+- 最后一笔：
+  `DzsGSXUDJJMJySbg9x4ZtkAWYzcdWSdJZNN3mvJbGPrj`
+
+详细配置见 [ZKLOGIN_TEST.md](ZKLOGIN_TEST.md)。
+
+## 5. Vercel
+
+- Production 环境变量：
+  - `VITE_ENOKI_API_KEY`
+  - `VITE_GOOGLE_CLIENT_ID`
+  - `VITE_ZKLOGIN_REDIRECT_URI`
+- 生产站已显示 `Google zkLogin`；
+- 生产站 zkLogin 开局成功；
+- 自动构建通过。
+
+## 6. UI / 交互
+
+- 5×6 卡牌格子；
+- 桌面 / 手机响应式；
+- 点击怪物普攻；
+- 技能先选中，再点目标释放；
+- 群伤点击任意格释放；
+- 技能 / 攻击 / 法术有斜斩、箭矢、冲击、火焰、冰晶、治疗、护盾、伤害数字、命中抖动、棋盘震动；
+- 怪物有程序化头像、角、眼睛、物种配色、名字牌、生命宝石、待机/命中动画。
+
+## 7. 已知限制
+
+1. **Move 回放仍是 bench 版本**
+   - 前端每层提交 `bench_complete_floor`；
+   - Move 内部用固定 5 只怪 + 5 次攻击；
+   - 还不是本地 5×6 地图/4 怪/真实动作的回放。
+
+2. **Move 尚未复刻完整局**
+   - `run.move` 只维护层数、seed、HP/MP、击杀数和固定怪物数组；
+   - 没有地图格、翻格、钥匙、楼梯、商店、卷轴、天赋的链上状态。
+
+3. **NFT/forge 前端未接 zkLogin**
+   - Move 的 Badge/Equipment/forge 已在 Devnet 实测；
+   - 前端 forge 仍是本地属性加成，不是 zkLogin 地址上的 NFT 交易。
+
+4. **怪物图是程序化 CSS/SVG**
+   - 没有正式手绘立绘；
+   - 视觉上比纯线稿好，但达不到商业卡牌原画级别。
+
+5. **链上结算仍是演练**
+   - 21 笔交易证明 zkLogin + gRPC + Testnet 可用；
+   - 但不代表真实动作回放已完成。
+
+## 8. 结论
+
+已完成：
+
+- 可玩前端 + 20 层本地完整局；
+- zkLogin + Testnet 交易；
+- Move 基础模块 + 单元测试；
+- Vercel 自动部署；
+- UI/战斗反馈。
+
+未完成：
+
+- 真实 5×6 Move 回放；
+- zkLogin 地址上的 NFT/forge 前端闭环。

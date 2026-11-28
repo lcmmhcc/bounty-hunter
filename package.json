@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "sim": "npm_config_cache=/tmp/npm-cache npx --yes tsx scripts/sim.ts"
   },
   "dependencies": {
     "@mysten/dapp-kit": "0.12.1",

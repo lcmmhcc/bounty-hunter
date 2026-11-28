@@ -13,6 +13,7 @@ import {
   type DungeonId, type EquipmentBonus, type TurnRun,
 } from "../game/turn";
 import { HunterPortrait, Icon } from "./Icons";
+import { sfx } from "../game/sfx";
 import { Bar } from "./ui";
 import "../styles/turn.css";
 import "../styles/turn-hearth.css";
@@ -405,6 +406,7 @@ export default function TurnGame() {
       const ok = await syncFloor();
       if (!ok) return;
     }
+    sfx.descend();
     act(descend(run));
   };
 
@@ -438,6 +440,7 @@ export default function TurnGame() {
     const next = basicAttack({ ...run, selectedId: target.id });
     if (next === run) return;
     act(next);
+    sfx.hit();
     const dmg = Math.max(0, before - (next.monsters[target.id]?.hp ?? 0));
     showFx("slash", [target.id], { [target.id]: dmg });
     setArmedSkill(null);
@@ -463,8 +466,9 @@ export default function TurnGame() {
     const next = castSkill({ ...run, selectedId: chosen }, index);
     if (next === run) return;
     act(next);
+    sfx.cast();
     setArmedSkill(null);
-    if (skill.kind === "heal") { setPlayerFx("heal"); return; }
+    if (skill.kind === "heal") { setPlayerFx("heal"); sfx.heal(); return; }
     if (skill.kind === "shield") { setPlayerFx("shield"); return; }
     const amounts: Record<string, number> = {};
     const targets: string[] = [];
@@ -492,8 +496,9 @@ export default function TurnGame() {
     const next = castScroll({ ...run, selectedId: target?.id ?? run.selectedId }, index);
     if (next === run) return;
     act(next);
-    if (scroll.kind === "heal") { setPlayerFx("heal"); return; }
+    if (scroll.kind === "heal") { setPlayerFx("heal"); sfx.heal(); return; }
     if (scroll.kind === "shield") { setPlayerFx("shield"); return; }
+    sfx.cast();
     const after = target ? next.monsters[target.id]?.hp ?? 0 : 0;
     const dmg = Math.max(0, before - after);
     showFx(scroll.id === "fire" ? "fire" : scroll.id === "frost" ? "frost" : "impact", target ? [target.id] : [], target ? { [target.id]: dmg } : {});
@@ -514,7 +519,7 @@ export default function TurnGame() {
         resolveSkill(armedSkill);
         return;
       }
-      if (canReveal(run, run.tiles[tile.index])) act(revealTile(run, tile.index));
+      if (canReveal(run, run.tiles[tile.index])) { sfx.step(); act(revealTile(run, tile.index)); }
       return;
     }
     const monster = tile.monsterId ? run.monsters[tile.monsterId] : null;
@@ -760,7 +765,7 @@ export default function TurnGame() {
             </button>
           );
         })}
-        <button type="button" className="turn-action" disabled={run.player.potions <= 0 || run.phase !== "explore"} onClick={() => { act(drinkPotion(run)); setPlayerFx("heal"); }}>
+        <button type="button" className="turn-action" disabled={run.player.potions <= 0 || run.phase !== "explore"} onClick={() => { act(drinkPotion(run)); setPlayerFx("heal"); sfx.heal(); }}>
           <b>4</b><span>药剂</span><em>{run.player.potions} 瓶</em>
         </button>
         <button type="button" className="turn-action is-descend" disabled={!canDescend} onClick={() => { void goNext(); }}>
