@@ -43,3 +43,18 @@ public fun kind(badge: &Badge): u16 {
 public fun season(badge: &Badge): u64 {
     badge.season
 }
+
+/// Forge points: floor-20 boss badge = 3, other boss badges = 2.
+public fun forge_points(badge: &Badge): u64 {
+    if (badge.kind == 3) 3 else 2
+}
+
+public(package) fun burn(badge: Badge) {
+    let Badge { id, .. } = badge;
+    object::delete(id);
+}
+
+#[test_only]
+public fun new_for_testing(kind: u16, season: u64, ctx: &mut TxContext): Badge {
+    Badge { id: object::new(ctx), kind, season, minted_at_ms: 0 }
+}

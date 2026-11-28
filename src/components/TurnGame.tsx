@@ -15,6 +15,9 @@ export default function TurnGame() {
   const [classId, setClassId] = useState<ClassId>("blade");
   const [dungeon, setDungeon] = useState<DungeonId>("abyss");
   const [run, setRun] = useState<TurnRun | null>(null);
+  const [forgeOpen, setForgeOpen] = useState(false);
+  const [badgePoints, setBadgePoints] = useState(0);
+  const [forged, setForged] = useState<string[]>([]);
 
   const begin = () => {
     setRun(startRun(classId, dungeon, Date.now()));
@@ -70,11 +73,46 @@ export default function TurnGame() {
             ))}
           </div>
 
+          <div className="turn-meta-row">
+            <button type="button" className="turn-meta-btn" onClick={() => setForgeOpen(true)}>
+              徽章 / 锻造 <b>{badgePoints}</b>
+            </button>
+            <span>目标 Boss 徽章 +3 点 · 6 点锻造 1 件装备</span>
+          </div>
           <button type="button" className="turn-start" onClick={begin}>
             开始下潜 <span>DESCEND</span>
           </button>
           <p className="turn-footnote">本地回合制原型 · 链上回放与 zkLogin 随后接入</p>
         </div>
+        {forgeOpen && (
+          <div className="turn-forge">
+            <div>
+              <span>BLACKSMITH</span>
+              <h2>徽章锻造</h2>
+              <p>目标 Boss 徽章 = 3 点；6 点换 1 件绑定装备。这是本地预览，链上 NFT 版本在 Move 里已有 equipment 模块。</p>
+              <div className="turn-forge-points">锻造点 <b>{badgePoints}</b> / 6</div>
+              <div className="turn-forge-list">
+                {[
+                  ["ashen-blade", "武器 · 灰烬之刃", "攻击 +6，暴击 +4%"],
+                  ["tide-piercer", "武器 · 潮汐穿刺", "攻击 +4，技能伤害 +8%"],
+                  ["iron-vow", "护甲 · 铁誓", "最大生命 +18，物抗 +5%"],
+                  ["abyss-hide", "护甲 · 深渊之皮", "魔抗 +8%，受击回能"],
+                  ["hunter-sigil", "护符 · 猎手印记", "暴击 +6%"],
+                  ["dead-star", "护符 · 死星", "技能伤害 +10%"],
+                ].map(([id, name, desc]) => (
+                  <div key={id}>
+                    <div><strong>{name}</strong><em>{desc}</em></div>
+                    <button type="button" disabled={badgePoints < 6 || forged.includes(id)} onClick={() => { setBadgePoints((p) => p - 6); setForged((f) => [...f, id]); }}>
+                      {forged.includes(id) ? "已锻造" : "锻造"}
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div className="turn-forge-owned">已锻造：{forged.length ? forged.join("、") : "无"}</div>
+              <button type="button" className="turn-forge-close" onClick={() => setForgeOpen(false)}>关闭</button>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -91,6 +129,7 @@ export default function TurnGame() {
 
   const act = (next: TurnRun) => setRun({ ...next, log: [...next.log] });
   const newRun = () => {
+    if (run?.phase === "victory") setBadgePoints((points) => points + 3);
     setRun(null);
     setScreen("title");
   };

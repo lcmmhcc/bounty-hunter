@@ -2,6 +2,7 @@
 
 > 目的：验证 Sui Move 包能在真实网络发布，并用生成的测试钱包完成登记、领 faucet、开一局、连续 20 层回放。
 > 这不是完整游戏合约：`run.move` 目前仍是单层回放/基准骨架，完整 5×6 地图、怪物池、Boss、卷轴和天赋还没有全部搬进 Move。
+> 已新增 `equipment` 模块：徽章烧毁、6 点锻造、绑定装备（无 store）。
 
 ## 测试钱包
 
@@ -13,8 +14,10 @@
 
 ## Move 包
 
-- Package ID：`0x5e6c77fd1360a6b40eb4e00877bc8331b0c7beee9c897c2f5d5492ca5690f025`
+- Original package ID：`0x5e6c77fd1360a6b40eb4e00877bc8331b0c7beee9c897c2f5d5492ca5690f025`
+- 最新升级后包 ID：`0x5f98353783ec3a1c8072fd3b1ef5ed1a258df3849ed33a14b96a65a5d25e73e8`（version 2，新增 equipment/forge）
 - Publish digest：`7C9kpRupGEt7aCYLqSMKr8XYEyB19z1f6DGmDWWN6q5z`
+- Upgrade digest：`9RJHvBSdqTcWig7sBbdN7pQXLvSFL55FBBLDoVY9Zypn`
 - 构建环境：`devnet`（`Move.toml` 的 `[environments]` 使用 chain id `0c71c159`）
 
 ## 链上执行
@@ -37,7 +40,7 @@
 - `sui client publish` 成功；
 - `start_run` 成功；
 - 20 层连续回放成功；
-- Move 单测 7/7 通过。
+- Move 单测 10/10 通过（含 equipment forge 6 点、3 点不足、非法槽位）。
 
 ## 未验证/未完成
 
