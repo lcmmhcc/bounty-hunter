@@ -356,8 +356,8 @@ export default function TurnGame() {
     );
   }
 
-  const syncFloor = async (): Promise<boolean> => {
-    if (!chainRunId || (!account && !zkAddress)) return false;
+  const syncFloor = async (): Promise<number | null> => {
+    if (!chainRunId || (!account && !zkAddress)) return null;
     setChainSyncMsg("正在提交本层…");
     const tx = new TransactionBlock();
     tx.moveCall({
@@ -378,8 +378,11 @@ export default function TurnGame() {
           signer: enokiSigner(keypair as never) as never,
         });
         const digest = (result as { Transaction?: { digest?: string } }).Transaction?.digest ?? "unknown";
-        setChainSyncMsg(`链上本层成功：${digest.slice(0, 12)}…`);
-        return true;
+        const updated = await grpcClient.getObject({ objectId: chainRunId, include: { json: true } });
+        const fields = updated.object.json as { seed?: string | number } | null;
+        const nextSeed = fields?.seed !== undefined ? Number(BigInt(fields.seed) & 0xffffffffn) : null;
+        setChainSyncMsg(`链上本层成功：${digest.slice(0, 12)}…${nextSeed !== null ? " seed 已同步" : ""}`);
+        return nextSeed;
       } else {
         await new Promise<void>((resolve, reject) => {
           signAndExecute({ transactionBlock: tx }, {
@@ -388,21 +391,23 @@ export default function TurnGame() {
           });
         });
       }
-      return true;
+      return run.seed;
     } catch (error) {
       setChainSyncMsg(`链上本层失败：${error instanceof Error ? error.message : String(error)}`);
-      return false;
+      return null;
     }
   };
 
   const allDead = Object.values(run.monsters).every((m) => !m.alive);
   const goNext = async () => {
+    let seed = run.seed;
     if (chainRunId && allDead) {
-      const ok = await syncFloor();
-      if (!ok) return;
+      const nextSeed = await syncFloor();
+      if (nextSeed === null) return;
+      seed = nextSeed;
     }
     sfx.descend();
-    act(descend(run));
+    act(descend({ ...run, seed }));
   };
 
   const klass = CLASSES[run.player.classId];

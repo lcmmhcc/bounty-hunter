@@ -25,7 +25,7 @@
 | Move 合约 | ✅ `run.move` 单层骨架 + `badge.move` + `equipment.move`；单元测试 10/10 |
 | zkLogin | ✅ Google zkLogin + Enoki + Sui gRPC；生产站已验证 |
 | Testnet 链路 | ✅ `start_run` + 20 次楼层交易，共 21 笔；最终 `floor=20, status=1` |
-| 真实 Move 回放 | 🚧 当前提交 `bench_complete_floor`，尚未回放本地真实 actions |
+| 真实 Move 回放 | 🚧 当前提交 `bench_complete_floor`，尚未回放本地真实 actions；但每层新 seed 已回写本地地图 |
 | NFT/forge 前端 | 🚧 Move 已在 Devnet 实测；前端 forge 仍以本地属性加成为主 |
 
 ---

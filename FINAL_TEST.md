@@ -105,6 +105,8 @@ HUD SEED: 5d003f3
 
 说明本地地图由链上 `Sui Random` seed 派生。
 
+每层 `complete_floor` 成功后，前端会重新读取 Run 的新 seed，并用它生成下一层本地地图。
+
 ## 7. 已知限制
 
 1. **Move 回放仍是 bench 版本**
