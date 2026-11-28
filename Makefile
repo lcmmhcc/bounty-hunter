@@ -1,4 +1,16 @@
-.PHONY: build-move
+.PHONY: dev build lint move-build move-test
 
-build-move:
-	sui move build -d -p /Users/wormliu/Projects/GitHub/bounty-hunter/move --skip-fetch-latest-git-deps  --silence-warnings
+dev:
+	npm run dev
+
+build:
+	npm run build
+
+lint:
+	npm run lint
+
+move-build:
+	cd move && sui move build
+
+move-test:
+	cd move && sui move test

@@ -1,99 +1,75 @@
-# Sui dApp Starter Template
+# 深渊悬赏 · ABYSS BOUNTY
 
-This dApp was created using `@mysten/create-dapp` that sets up a simple React
-Client dApp using the following tools:
+> 设计已定稿；当前代码仍是旧的 6×6 自动战斗原型，尚未按本设计实现。
 
-- [React](https://react.dev/) as the UI framework
-- [TypeScript](https://www.typescriptlang.org/) for type checking
-- [Vite](https://vitejs.dev/) for build tooling
-- [Radix UI](https://www.radix-ui.com/) for pre-built UI components
-- [ESLint](https://eslint.org/) for linting
-- [`@mysten/dapp-kit`](https://sdk.mystenlabs.com/dapp-kit) for connecting to
-  wallets and loading data
-- [pnpm](https://pnpm.io/) for package management
+基于 SUI 的赏金猎人 Roguelike：**5×6 迷雾探索 + 回合制战斗 + 每层 Move 回放 + 装备 NFT**。
 
-## Deploying your Move code
+- 战斗：普通攻击才会被反击；技能/法术/物品不反击
+- 防御：没有 DEF，只有物抗/魔抗/真实伤害
+- 探索：8 邻格封锁，4 邻接翻格
+- 精英/首领：第 10 层 10 个精英随机；第 20 层 3 个可选副本目标 Boss，玩家指定；每 3 回合特殊技
+- 随机：每层 Sui Random seed；静态地图 + 动态路径随机
+- 链上：每层一笔 `complete_floor`；每局 21 笔；无后端
+- 奖励：Boss 徽章 burn 换 soulbound 装备 NFT；法术卷轴只在本局
 
-### Install Sui cli
+---
 
-Before deploying your move code, ensure that you have installed the Sui CLI. You
-can follow the [Sui installation instruction](https://docs.sui.io/build/install)
-to get everything set up.
+## 当前状态
 
-This template uses `devnet` by default, so we'll need to set up a devnet
-environment in the CLI:
+| 模块 | 状态 |
+| --- | --- |
+| 可玩前端（营地/迷宫/战斗/结算/榜单） | ✅ 本地可玩；仍是旧 6×6 自动战斗 |
+| 确定性引擎 | ✅ 已有；需按 5×6/回合制/每层 seed 改造 |
+| Move 合约 | 🚧 `run.move` 单层回放骨架已加；`equipment.move` 待实现 |
+| 每层 Move 回放 | 🚧 骨架编译通过、3 个单测通过；gas 待测 |
+| 测试网部署 | 🚧 待部署 |
 
-```bash
-sui client new-env --alias devnet --rpc https://fullnode.devnet.sui.io:443
-sui client switch --env devnet
-```
+---
 
-If you haven't set up an address in the sui client yet, you can use the
-following command to get a new address:
+## 快速开始
 
 ```bash
-sui client new-address secp256k1
+npm install
+npm run dev
 ```
-
-This well generate a new address and recover phrase for you. You can mark a
-newly created address as you active address by running the following command
-with your new address:
 
 ```bash
-sui client switch --address 0xYOUR_ADDRESS...
+npm run build
+npm run lint
 ```
 
-We can ensure we have some Sui in our new wallet by requesting Sui from the
-faucet (make sure to replace the address with your address):
+合约（含单层回放骨架）：
 
 ```bash
-curl --location --request POST 'https://faucet.devnet.sui.io/gas' \
---header 'Content-Type: application/json' \
---data-raw '{
-    "FixedAmountRequest": {
-        "recipient": "<YOUR_ADDRESS>"
-    }
-}'
+cd move && sui move test
 ```
 
-### Publishing the move package
+环境变量见 `.env.example`；当前没有后端 API。
 
-The move code for this template is located in the `move` directory. To publish
-it, you can enter the `move` directory, and publish it with the Sui CLI:
+---
 
-```bash
-cd move
-sui client publish --gas-budget 100000000 counter
-```
+## 文档
 
-In the output there will be an object with a `"packageId"` property. You'll want
-to save that package ID to the `src/constants.ts` file as `PACKAGE_ID`:
+| 文档 | 内容 |
+| --- | --- |
+| [DESIGN.md](DESIGN.md) | 总设计：玩法、合约、经济、路线 |
+| [COMBAT_TURN_DESIGN.md](COMBAT_TURN_DESIGN.md) | 回合制战斗规则 |
+| [MOVE_REPLAY_ARCHITECTURE.md](MOVE_REPLAY_ARCHITECTURE.md) | 无后端、每层 Move 回放、21 笔交易 |
+| [NFT_ITEM_DESIGN.md](NFT_ITEM_DESIGN.md) | 徽章 burn、装备 NFT、局内卷轴 |
+| [UI_DESIGN.md](UI_DESIGN.md) | WoW-like 原创 UI |
+| [EASTER_EGG_DESIGN.md](EASTER_EGG_DESIGN.md) | 每层彩蛋与隐藏事件 |
+| [QUEST_BOUNTY_DESIGN.md](QUEST_BOUNTY_DESIGN.md) | 后续草案：层任务/悬赏/委托（未定） |
+| [BOSS_CLASS_DESIGN.md](BOSS_CLASS_DESIGN.md) | Boss 路线、职业定位与第 4 职业 |
+| [BOSS_ENCOUNTERS.md](BOSS_ENCOUNTERS.md) | 3 个目标副本 Boss + 10 个精英技能表 |
+| [TALENT_DESIGN.md](TALENT_DESIGN.md) | 局内天赋三选一、技能强化、永久天赋（二期） |
+| [SIGNING_UX.md](SIGNING_UX.md) | 21 笔交易的自动签名/session key 方案 |
 
-```ts
-export const DEVNET_COUNTER_PACKAGE_ID = "<YOUR_PACKAGE_ID>";
-```
+---
 
-Now that we have published the move code, and update the package ID, we can
-start the app.
+## 已知限制
 
-## Starting your dApp
-
-To install dependencies you can run
-
-```bash
-pnpm install
-```
-
-To start your dApp in development mode run
-
-```bash
-pnpm dev
-```
-
-## Building
-
-To build your app for deployment you can run
-
-```bash
-pnpm build
-```
+- 当前代码未实现 5×6、回合制、每层 seed 和完整 20 层内容；`run.move` 只是单层回放骨架。
+- 每局 21 笔交易、21 次钱包确认；gas 需要单层 benchmark。
+- 分数/路线公开、可复现；接受离线模拟和 farm。
+- 装备 NFT soulbound；赛季淘汰用“赛季使用资格”，不是删除。
+- SDK 仍是旧版 `@mysten/sui.js` / dapp-kit；上生产前升级到 gRPC 版本。

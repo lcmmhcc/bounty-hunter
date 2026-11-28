@@ -1,3 +1,8 @@
 node_modules
 move/build
 dist
+.npm-cache
+.npm-logs
+.env
+.env.local
+tools
