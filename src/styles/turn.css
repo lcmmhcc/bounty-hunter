@@ -1149,3 +1149,18 @@
   color: #b6a98f;
   font-size: 10px;
 }
+
+.turn-boss-affixes {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.turn-boss-affixes span {
+  padding: 3px 8px;
+  border: 1px solid rgba(198, 85, 76, 0.28);
+  border-radius: 3px;
+  color: #d18a82;
+  font-size: 9px;
+}

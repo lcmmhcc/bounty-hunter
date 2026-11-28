@@ -4,7 +4,7 @@ import { TransactionBlock } from "@mysten/sui.js/transactions";
 import { ORIGINAL_PACKAGE_ID, PACKAGE_ID } from "../constants";
 import type { ClassId } from "../game/types";
 import {
-  CLASSES, DUNGEONS, SCROLLS, TALENTS, basicAttack, canReveal, castScroll,
+  BOSS_AFFIXES, CLASSES, DUNGEONS, SCROLLS, TALENTS, basicAttack, canReveal, castScroll,
   buyScroll, castSkill, chooseTalent, currentMonster, descend, drinkPotion, floorName,
   isBlocked, revealTile, selectMonster, startRun,
   type DungeonId, type EquipmentBonus, type TurnRun,
@@ -284,6 +284,12 @@ export default function TurnGame() {
                   <span>物抗 {target?.physRes ?? 0}%</span>
                   <span>魔抗 {target?.magicRes ?? 0}%</span>
                   <span>特殊技 每 3 回合</span>
+                </div>
+                <div className="turn-boss-affixes">
+                  {run.bossAffixes.map((id) => {
+                    const affix = BOSS_AFFIXES.find((a) => a.id === id);
+                    return affix ? <span key={id} title={affix.desc}>{affix.name}</span> : null;
+                  })}
                 </div>
               </div>
             </div>

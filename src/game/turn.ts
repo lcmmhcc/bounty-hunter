@@ -146,6 +146,7 @@ export interface TurnRun {
   bossArena: boolean;
   eliteArena: boolean;
   pendingTalent: boolean;
+  bossAffixes: string[];
 }
 
 export const DUNGEONS: Record<DungeonId, { id: DungeonId; name: string; boss: string; desc: string; color: string }> = {
@@ -194,6 +195,15 @@ const NORMAL_NAMES = ["腐化黏菌", "穴居蝠", "豺狼人斥候", "骷髅矿
 const NORMAL_GLYPHS: Glyph[] = ["slime", "bat", "claw", "skull", "spider", "ghost", "golem", "flame"];
 const ELITE_NAMES = ["裂牙狼王", "烛火监工", "潮汐守卫", "碎石魔像", "腐翼女巫", "铁钩船长", "灰烬执事", "深渊猎犬", "无面矿工", "枯木守卫"];
 const ELITE_GLYPHS: Glyph[] = ["wolf", "flame", "eye", "golem", "ghost", "claw", "skull", "wolf", "golem", "spider"];
+export const BOSS_AFFIXES: { id: string; name: string; desc: string; hpPct?: number; atkPct?: number; physRes?: number; magicRes?: number; interval?: number }[] = [
+  { id: "frenzy", name: "狂暴", desc: "攻击 +20%", atkPct: 0.2 },
+  { id: "stonehide", name: "石肤", desc: "物抗 +15%", physRes: 15 },
+  { id: "voidskin", name: "虚空皮", desc: "魔抗 +15%", magicRes: 15 },
+  { id: "colossus", name: "巨像", desc: "最大生命 +25%", hpPct: 0.25 },
+  { id: "swift", name: "迅捷", desc: "特殊技间隔 -1 回合", interval: -1 },
+  { id: "warded", name: "咒印", desc: "物抗/魔抗 +8%", physRes: 8, magicRes: 8 },
+];
+
 const BOSS_STATS: Record<DungeonId, { hp: number; atk: number; physRes: number; magicRes: number; atkType: DamageType; lore: string }> = {
   abyss: { hp: 900, atk: 44, physRes: 30, magicRes: 30, atkType: "magic", lore: "深渊领主从王座上起身，裂隙在它身后睁开。" },
   stone: { hp: 1100, atk: 46, physRes: 55, magicRes: 0, atkType: "physical", lore: "山岳之母抬手，整座洞窟开始呼吸。" },
@@ -304,16 +314,35 @@ function createBossArena(run: TurnRun): void {
   run.eliteArena = false;
   run.tiles = [];
   run.monsters = {};
+  const shuffled = [...BOSS_AFFIXES];
+  for (let i = shuffled.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(next(run) * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  const affixes = shuffled.slice(0, 2);
+  let hp = bossStats.hp;
+  let atk = bossStats.atk;
+  let physRes = bossStats.physRes;
+  let magicRes = bossStats.magicRes;
+  let interval = 3;
+  for (const affix of affixes) {
+    hp = Math.round(hp * (1 + (affix.hpPct ?? 0)));
+    atk = Math.round(atk * (1 + (affix.atkPct ?? 0)));
+    physRes += affix.physRes ?? 0;
+    magicRes += affix.magicRes ?? 0;
+    interval = Math.max(2, interval + (affix.interval ?? 0));
+  }
+  run.bossAffixes = affixes.map((a) => a.id);
   const boss: TurnMonster = {
     id: "boss", name: dungeon.boss, glyph: "crown", kind: "boss",
-    hp: bossStats.hp, maxHp: bossStats.hp, atk: bossStats.atk,
-    physRes: bossStats.physRes, magicRes: bossStats.magicRes,
-    interval: 3, nextTurn: 3, counterRate: 1, attackType: bossStats.atkType,
+    hp, maxHp: hp, atk,
+    physRes, magicRes,
+    interval, nextTurn: interval, counterRate: 1, attackType: bossStats.atkType,
     hasKey: false, stunned: 0, controlImmuneUntil: 0, burn: 0, active: true, alive: true, lore: bossStats.lore,
   };
   run.monsters[boss.id] = boss;
   run.selectedId = "boss";
-  log(run, `${dungeon.boss} 出现在你面前。`, "epic");
+  log(run, `${dungeon.boss} 出现在你面前。词条：${affixes.map((a) => a.name).join(" / ")}。`, "epic");
 }
 
 export interface EquipmentBonus {
@@ -346,6 +375,7 @@ export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()
     bossArena: false,
     eliteArena: false,
     pendingTalent: false,
+    bossAffixes: [],
   };
   run.player.atk += bonus.atk ?? 0;
   run.player.mag += bonus.mag ?? 0;
@@ -366,6 +396,7 @@ function clone(run: TurnRun): TurnRun {
     tiles: run.tiles.map((t) => ({ ...t })),
     monsters: Object.fromEntries(Object.entries(run.monsters).map(([id, m]) => [id, { ...m }])),
     log: [...run.log],
+    bossAffixes: [...run.bossAffixes],
   };
 }
 
