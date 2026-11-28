@@ -10,3 +10,6 @@ tools
 .vite
 
 move/Pub.*.toml
+
+vercel-*.png
+turn-*.png
