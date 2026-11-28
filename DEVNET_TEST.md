@@ -1,0 +1,65 @@
+# Sui Devnet 部署与测试记录
+
+> 目的：验证 Sui Move 包能在真实网络发布，并用生成的测试钱包完成登记、领 faucet、开一局、连续 20 层回放。
+> 这不是完整游戏合约：`run.move` 目前仍是单层回放/基准骨架，完整 5×6 地图、怪物池、Boss、卷轴和天赋还没有全部搬进 Move。
+
+## 测试钱包
+
+- 网络：Sui Devnet
+- 地址：`0x919dc4df43f0d216716c320b8bff3ed280e49a0442749eea59feb1111a72645d`
+- Faucet：10 SUI
+- Faucet tx：`CPs9vLLTKgyRosHdcUvq3qHUfp6seHF8qSERfmMzB2T7`
+- 私钥/助记词没有写入仓库。
+
+## Move 包
+
+- Package ID：`0x5e6c77fd1360a6b40eb4e00877bc8331b0c7beee9c897c2f5d5492ca5690f025`
+- Publish digest：`7C9kpRupGEt7aCYLqSMKr8XYEyB19z1f6DGmDWWN6q5z`
+- 构建环境：`devnet`（`Move.toml` 的 `[environments]` 使用 chain id `0c71c159`）
+
+## 链上执行
+
+- `start_run(target_dungeon=0, random=0x8)`
+  - digest：`G3dzUTnuq1vz9XYm2ucCA64KDqDVXaVTyJqhPbfBFfru`
+  - Run object：`0xacfbaaa20e615b91a83cd665af30d2964bc4b647d499b207a690b36ad81f2fd2`
+- 第 1 层 `bench_complete_floor`：
+  - digest：`E3YXas23tTmh6bbvmdeUt6u9FbbPw2CLeWnsXFgGEMPw`
+  - gas 净成本约 `0.001000310 SUI`（devnet 当次）
+- 连续 20 层 `bench_complete_floor`：
+  - 最后一笔 digest：`8grZHJ88AnfzG6RrcPSieJrnZQkBKgo3aqQLRrLDSFXZ`
+  - 最终 Run 状态：`floor=20`、`status=1`、`kills=100`、`perfect_floors=20`、`turns=100`
+  - 20 笔全部 `success`。
+
+## 已验证
+
+- 生成 ed25519 测试钱包；
+- Devnet faucet 到账 10 SUI；
+- `sui client publish` 成功；
+- `start_run` 成功；
+- 20 层连续回放成功；
+- Move 单测 7/7 通过。
+
+## 未验证/未完成
+
+- 前端还没有把本地回合制状态接到 `start_run`/`complete_floor`；
+- zkLogin 未接（需要 OAuth client、salt/prover 服务，如 Enoki）；
+- `run.move` 仍不是完整 5×6/20 层/卷轴/天赋/Boss 的 Move 复刻；
+- 装备 NFT、Boss 徽章、forge 还没有接到前端；
+- 这次是 CLI 测试，不是从浏览器钱包签名的一局。
+
+## 复现命令
+
+```bash
+export HOME=/Users/liu/workspace/mygame/.sui-devnet
+cd move
+/tmp/sui-bin/sui client switch --env devnet
+/tmp/sui-bin/sui client faucet
+/tmp/sui-bin/sui client publish --gas-budget 3000000000 --skip-dependency-verification
+```
+
+```bash
+PKG=0x5e6c77fd1360a6b40eb4e00877bc8331b0c7beee9c897c2f5d5492ca5690f025
+/tmp/sui-bin/sui client call \
+  --package "$PKG" --module run --function start_run \
+  --args 0 0x8 --gas-budget 100000000
+```

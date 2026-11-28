@@ -829,3 +829,119 @@
   .turn-action { min-width: 118px; flex: 1; }
   .turn-hint { width: 100%; margin: 4px 0 0; }
 }
+
+.turn-scrolls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.turn-scrolls > span {
+  width: 100%;
+  color: var(--turn-gold);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+}
+
+.turn-scrolls > em {
+  color: #6d6355;
+  font-size: 9px;
+  font-style: normal;
+}
+
+.turn-scrolls button {
+  padding: 4px 7px;
+  border: 1px solid rgba(216, 172, 99, 0.24);
+  border-radius: 3px;
+  background: rgba(216, 172, 99, 0.05);
+  color: #cbb892;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.turn-scrolls button:hover:not(:disabled) {
+  border-color: var(--turn-gold);
+}
+
+.turn-talent {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(4, 3, 7, 0.82);
+  backdrop-filter: blur(10px);
+}
+
+.turn-talent > div {
+  width: min(620px, calc(100vw - 32px));
+  padding: 28px;
+  border: 1px solid var(--turn-line);
+  border-radius: 8px;
+  background: linear-gradient(180deg, #1c1620, #0b0910);
+  text-align: center;
+}
+
+.turn-talent > div > span {
+  color: var(--turn-gold);
+  font-size: 9px;
+  letter-spacing: 0.24em;
+}
+
+.turn-talent h2 {
+  margin: 6px 0 2px;
+  font-family: "Songti SC", serif;
+  font-size: 26px;
+  color: #ead8b0;
+}
+
+.turn-talent p {
+  margin: 0 0 18px;
+  color: var(--turn-muted);
+  font-size: 11px;
+}
+
+.turn-talent-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.turn-talent-grid button {
+  padding: 16px 12px;
+  border: 1px solid rgba(216, 172, 99, 0.22);
+  border-radius: 5px;
+  background: rgba(216, 172, 99, 0.04);
+  color: var(--turn-text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.turn-talent-grid button:hover {
+  border-color: var(--turn-gold);
+  background: rgba(216, 172, 99, 0.1);
+}
+
+.turn-talent-grid strong {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--turn-gold);
+  font-family: "Songti SC", serif;
+  font-size: 17px;
+}
+
+.turn-talent-grid em {
+  color: #a99c86;
+  font-size: 11px;
+  font-style: normal;
+  line-height: 1.6;
+}
+
+@media (max-width: 760px) {
+  .turn-talent-grid { grid-template-columns: 1fr; }
+}

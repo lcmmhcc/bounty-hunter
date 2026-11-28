@@ -1,8 +1,9 @@
 import { useState } from "react";
 import type { ClassId } from "../game/types";
 import {
-  CLASSES, DUNGEONS, basicAttack, canReveal, currentMonster, descend, floorName,
-  isBlocked, revealTile, selectMonster, startRun, drinkPotion, castSkill,
+  CLASSES, DUNGEONS, SCROLLS, TALENTS, basicAttack, canReveal, castScroll,
+  castSkill, chooseTalent, currentMonster, descend, drinkPotion, floorName,
+  isBlocked, revealTile, selectMonster, startRun,
   type DungeonId, type TurnRun,
 } from "../game/turn";
 import { HunterPortrait, Icon } from "./Icons";
@@ -82,7 +83,10 @@ export default function TurnGame() {
   const target = currentMonster(run);
   const stairs = run.tiles.find((t) => t.kind === "stairs" && t.revealed);
   const aliveCount = Object.values(run.monsters).filter((m) => m.alive).length;
-  const canDescend = Boolean(stairs && run.player.keys > 0 && run.phase === "explore" && !run.bossArena);
+  const arenaClear = Object.values(run.monsters).every((m) => !m.alive) && Object.values(run.monsters).length > 0;
+  const canDescend = run.eliteArena
+    ? arenaClear && run.phase === "explore"
+    : Boolean(stairs && run.player.keys > 0 && run.phase === "explore" && !run.bossArena);
   const selectedSkills = klass.skills;
 
   const act = (next: TurnRun) => setRun({ ...next, log: [...next.log] });
@@ -128,16 +132,25 @@ export default function TurnGame() {
           </div>
           <div className="turn-passive-box"><span>被动</span><p>{klass.passive}</p></div>
           <div className="turn-keys">钥匙 <b>{run.player.keys}</b> · 护盾 <b>{run.player.shield}</b></div>
+          <div className="turn-scrolls">
+            <span>卷轴 {run.player.scrolls.length}/4</span>
+            {run.player.scrolls.length === 0 && <em>宝箱/精英掉落</em>}
+            {run.player.scrolls.map((id, index) => (
+              <button key={`${id}-${index}`} type="button" disabled={run.phase !== "explore"} onClick={() => act(castScroll(run, index))}>
+                {SCROLLS[id].name} · {SCROLLS[id].mp} MP
+              </button>
+            ))}
+          </div>
         </aside>
 
         <section className="turn-stage">
-          {run.bossArena ? (
+          {run.bossArena || run.eliteArena ? (
             <div className="turn-boss-arena">
-              <div className="turn-arena-label">TARGET BOSS</div>
+              <div className="turn-arena-label">{run.eliteArena ? "ELITE TRIAL" : "TARGET BOSS"}</div>
               <div className={`turn-boss-card ${target ? "is-target" : ""}`}>
                 <Icon name="crown" size={54} />
                 <h2>{target?.name ?? DUNGEONS[run.dungeon].boss}</h2>
-                <p>{DUNGEONS[run.dungeon].desc}</p>
+                <p>{run.eliteArena ? "击败精英，打开通往第 11 层的路。" : DUNGEONS[run.dungeon].desc}</p>
                 <Bar value={target?.hp ?? 0} max={target?.maxHp ?? 1} variant="hp" />
                 <div className="turn-boss-stats">
                   <span>物抗 {target?.physRes ?? 0}%</span>
@@ -241,10 +254,28 @@ export default function TurnGame() {
           <b>4</b><span>药剂</span><em>{run.player.potions} 瓶</em>
         </button>
         <button type="button" className="turn-action is-descend" disabled={!canDescend} onClick={() => act(descend(run))}>
-          <b>↓</b><span>下一层</span><em>{stairs ? (run.player.keys > 0 ? "可用" : "需要钥匙") : "未找到楼梯"}</em>
+          <b>↓</b><span>下一层</span><em>{run.eliteArena ? (arenaClear ? "已清空" : "击败精英") : stairs ? (run.player.keys > 0 ? "可用" : "需要钥匙") : "未找到楼梯"}</em>
         </button>
         <div className="turn-hint">每次操作推进 1 回合 · 技能不触发反击</div>
       </footer>
+
+      {run.pendingTalent && (
+        <div className="turn-talent">
+          <div>
+            <span>TALENT</span>
+            <h2>选择一项天赋</h2>
+            <p>第 {run.floor} 层里程碑</p>
+            <div className="turn-talent-grid">
+              {Object.values(TALENTS).map((talent) => (
+                <button key={talent.id} type="button" onClick={() => act(chooseTalent(run, talent.id))}>
+                  <strong>{talent.name}</strong>
+                  <em>{talent.desc}</em>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {run.phase !== "explore" && (
         <div className="turn-result">

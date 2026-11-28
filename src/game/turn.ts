@@ -5,6 +5,8 @@ export type RunPhase = "explore" | "victory" | "defeat";
 export type DamageType = "physical" | "magic" | "true";
 export type MonsterKind = "normal" | "ranged" | "elite" | "boss";
 export type TileKind = "start" | "empty" | "monster" | "chest" | "stairs";
+export type ScrollId = "fire" | "frost" | "heal" | "ward";
+export type TalentId = "power" | "vitality" | "focus";
 
 export interface TurnSkill {
   id: string;
@@ -71,6 +73,35 @@ export interface TurnTile {
   flavor: string;
 }
 
+export interface ScrollDef {
+  id: ScrollId;
+  name: string;
+  desc: string;
+  kind: "damage" | "heal" | "shield";
+  mult: number;
+  mp: number;
+  damageType: DamageType;
+}
+
+export const SCROLLS: Record<ScrollId, ScrollDef> = {
+  fire: { id: "fire", name: "火球卷轴", desc: "魔法 1.6×，造成魔法伤害。", kind: "damage", mult: 1.6, mp: 6, damageType: "magic" },
+  frost: { id: "frost", name: "冰锥卷轴", desc: "魔法 1.2×，冻结 1 次行动。", kind: "damage", mult: 1.2, mp: 6, damageType: "magic" },
+  heal: { id: "heal", name: "治疗卷轴", desc: "恢复 35% 最大生命。", kind: "heal", mult: 0.35, mp: 4, damageType: "true" },
+  ward: { id: "ward", name: "护盾卷轴", desc: "获得 25% 最大生命护盾。", kind: "shield", mult: 0.25, mp: 4, damageType: "true" },
+};
+
+export interface TalentDef {
+  id: TalentId;
+  name: string;
+  desc: string;
+}
+
+export const TALENTS: Record<TalentId, TalentDef> = {
+  power: { id: "power", name: "猎杀本能", desc: "攻击 +2，魔力 +2。" },
+  vitality: { id: "vitality", name: "深渊体魄", desc: "最大生命 +18，并回复 18 生命。" },
+  focus: { id: "focus", name: "灵能回路", desc: "最大魔力 +10，并回复 10 魔力。" },
+};
+
 export interface TurnLog {
   id: number;
   text: string;
@@ -95,6 +126,8 @@ export interface TurnPlayer {
   shield: number;
   basicCount: number;
   passiveUsed: boolean;
+  scrolls: ScrollId[];
+  talents: TalentId[];
 }
 
 export interface TurnRun {
@@ -110,6 +143,8 @@ export interface TurnRun {
   phase: RunPhase;
   log: TurnLog[];
   bossArena: boolean;
+  eliteArena: boolean;
+  pendingTalent: boolean;
 }
 
 export const DUNGEONS: Record<DungeonId, { id: DungeonId; name: string; boss: string; desc: string; color: string }> = {
@@ -156,8 +191,8 @@ export const CLASSES: Record<ClassId, TurnClass> = {
 
 const NORMAL_NAMES = ["腐化黏菌", "穴居蝠", "豺狼人斥候", "骷髅矿工", "织网幼蛛", "游荡怨灵", "石肤魔像", "灰烬小鬼"];
 const NORMAL_GLYPHS: Glyph[] = ["slime", "bat", "claw", "skull", "spider", "ghost", "golem", "flame"];
-const ELITE_NAMES = ["裂牙狼王", "烛火监工", "潮汐守卫", "碎石魔像"];
-const ELITE_GLYPHS: Glyph[] = ["wolf", "flame", "eye", "golem"];
+const ELITE_NAMES = ["裂牙狼王", "烛火监工", "潮汐守卫", "碎石魔像", "腐翼女巫", "铁钩船长", "灰烬执事", "深渊猎犬", "无面矿工", "枯木守卫"];
+const ELITE_GLYPHS: Glyph[] = ["wolf", "flame", "eye", "golem", "ghost", "claw", "skull", "wolf", "golem", "spider"];
 const BOSS_STATS: Record<DungeonId, { hp: number; atk: number; physRes: number; magicRes: number; atkType: DamageType; lore: string }> = {
   abyss: { hp: 900, atk: 44, physRes: 30, magicRes: 30, atkType: "magic", lore: "深渊领主从王座上起身，裂隙在它身后睁开。" },
   stone: { hp: 1100, atk: 46, physRes: 55, magicRes: 0, atkType: "physical", lore: "山岳之母抬手，整座洞窟开始呼吸。" },
@@ -177,11 +212,12 @@ export function log(run: TurnRun, text: string, tone: TurnLog["tone"] = "info") 
   run.log = [{ id: run.log.length + 1, text, tone }, ...run.log].slice(0, 40);
 }
 
-function makeMonster(kind: MonsterKind, floor: number, index: number, hasKey = false): TurnMonster {
+function makeMonster(run: TurnRun, kind: MonsterKind, floor: number, index: number, hasKey = false): TurnMonster {
   const scale = 1 + (floor - 1) * 0.11;
   const elite = kind === "elite";
-  const name = elite ? ELITE_NAMES[floor % ELITE_NAMES.length] : NORMAL_NAMES[(floor + index) % NORMAL_NAMES.length];
-  const glyph = elite ? ELITE_GLYPHS[floor % ELITE_GLYPHS.length] : NORMAL_GLYPHS[(floor + index) % NORMAL_GLYPHS.length];
+  const eliteIndex = Math.floor(next(run) * ELITE_NAMES.length);
+  const name = elite ? ELITE_NAMES[eliteIndex] : NORMAL_NAMES[(floor + index) % NORMAL_NAMES.length];
+  const glyph = elite ? ELITE_GLYPHS[eliteIndex] : NORMAL_GLYPHS[(floor + index) % NORMAL_GLYPHS.length];
   const hp = Math.round((elite ? 150 : 40 + (floor % 4) * 12) * scale);
   return {
     id: `m-${floor}-${index}`,
@@ -237,12 +273,45 @@ function createTiles(run: TurnRun, floor: number): TurnTile[] {
     const tile = pick(run, candidates);
     tile.kind = "monster";
     const kind: MonsterKind = floor === 10 && i === 0 ? "elite" : i === 1 ? "ranged" : "normal";
-    const m = makeMonster(kind, floor, i, i === 0 || (kind === "ranged" && floor % 3 === 0));
+    const m = makeMonster(run, kind, floor, i, i === 0 || (kind === "ranged" && floor % 3 === 0));
     run.monsters[m.id] = m;
     tile.monsterId = m.id;
     tile.flavor = m.lore;
   }
   return tiles;
+}
+
+function createEliteArena(run: TurnRun): void {
+  run.bossArena = false;
+  run.eliteArena = true;
+  run.tiles = [];
+  run.monsters = {};
+  const elite = makeMonster(run, "elite", 10, 0, false);
+  elite.active = true;
+  elite.interval = 3;
+  elite.nextTurn = 3;
+  run.monsters[elite.id] = elite;
+  run.selectedId = elite.id;
+  log(run, `${elite.name} 挡住了通往第 11 层的路。`, "epic");
+}
+
+function createBossArena(run: TurnRun): void {
+  const dungeon = DUNGEONS[run.dungeon];
+  const bossStats = BOSS_STATS[run.dungeon];
+  run.bossArena = true;
+  run.eliteArena = false;
+  run.tiles = [];
+  run.monsters = {};
+  const boss: TurnMonster = {
+    id: "boss", name: dungeon.boss, glyph: "crown", kind: "boss",
+    hp: bossStats.hp, maxHp: bossStats.hp, atk: bossStats.atk,
+    physRes: bossStats.physRes, magicRes: bossStats.magicRes,
+    interval: 3, nextTurn: 3, counterRate: 1, attackType: bossStats.atkType,
+    hasKey: false, stunned: 0, burn: 0, active: true, alive: true, lore: bossStats.lore,
+  };
+  run.monsters[boss.id] = boss;
+  run.selectedId = "boss";
+  log(run, `${dungeon.boss} 出现在你面前。`, "epic");
 }
 
 export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()): TurnRun {
@@ -256,7 +325,7 @@ export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()
     player: {
       classId, name: "无名猎人", hp: klass.hp, maxHp: klass.hp, mp: klass.mp, maxMp: klass.mp,
       atk: klass.atk, mag: klass.mag, crit: klass.crit, physRes: klass.physRes, magicRes: klass.magicRes,
-      gold: 40, potions: 2, keys: 0, shield: 0, basicCount: 0, passiveUsed: false,
+      gold: 40, potions: 2, keys: 0, shield: 0, basicCount: 0, passiveUsed: false, scrolls: [], talents: [],
     },
     tiles: [],
     monsters: {},
@@ -264,6 +333,8 @@ export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()
     phase: "explore",
     log: [],
     bossArena: false,
+    eliteArena: false,
+    pendingTalent: false,
   };
   run.tiles = createTiles(run, 1);
   log(run, "无名猎人踏入深渊。第 10 层有精英，第 20 层是目标 Boss。", "system");
@@ -273,7 +344,7 @@ export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()
 function clone(run: TurnRun): TurnRun {
   return {
     ...run,
-    player: { ...run.player },
+    player: { ...run.player, scrolls: [...run.player.scrolls], talents: [...run.player.talents] },
     tiles: run.tiles.map((t) => ({ ...t })),
     monsters: Object.fromEntries(Object.entries(run.monsters).map(([id, m]) => [id, { ...m }])),
     log: [...run.log],
@@ -361,9 +432,24 @@ function killMonster(run: TurnRun, m: TurnMonster) {
     log(run, `${m.name} 掉落了钥匙。`, "good");
   }
   run.player.gold += 8 + run.floor;
+  if (m.kind === "elite" || m.kind === "boss") {
+    if (run.player.scrolls.length < 4) {
+      const scroll = pick(run, Object.keys(SCROLLS) as ScrollId[]);
+      run.player.scrolls.push(scroll);
+      log(run, `${m.name} 掉落了 ${SCROLLS[scroll].name}。`, "good");
+    }
+  }
   log(run, `${m.name} 被击败。`, "good");
   const alive = Object.values(run.monsters).filter((x) => x.alive);
-  if (!alive.length && run.floor === 20) run.phase = "victory";
+  if (!alive.length) {
+    if (run.floor === 20) {
+      run.phase = "victory";
+    } else {
+      run.player.gold += 20 + run.floor * 2;
+      log(run, "完美击败：获得额外金币。", "epic");
+      if (run.floor === 10) log(run, "精英倒下，通往第 11 层的路打开了。", "good");
+    }
+  }
 }
 
 export function revealTile(run: TurnRun, index: number): TurnRun {
@@ -383,7 +469,14 @@ export function revealTile(run: TurnRun, index: number): TurnRun {
   } else if (tile.kind === "chest") {
     nextRun.player.gold += tile.gold ?? 0;
     if (tile.potion) nextRun.player.potions += 1;
-    log(nextRun, `打开宝箱：${tile.gold ?? 0} 金币${tile.potion ? "，1 瓶药剂" : ""}。`, "good");
+    let foundScroll = false;
+    if (nextRun.player.scrolls.length < 4 && next(nextRun) < 0.45) {
+      const scroll = pick(nextRun, Object.keys(SCROLLS) as ScrollId[]);
+      nextRun.player.scrolls.push(scroll);
+      foundScroll = true;
+      log(nextRun, `宝箱里还有 ${SCROLLS[scroll].name}。`, "good");
+    }
+    log(nextRun, `打开宝箱：${tile.gold ?? 0} 金币${tile.potion ? "，1 瓶药剂" : ""}${foundScroll ? "，1 张卷轴" : ""}。`, "good");
     tile.kind = "empty";
   } else if (tile.kind === "stairs") {
     log(nextRun, "发现向下的石阶。需要钥匙。", "good");
@@ -469,9 +562,13 @@ export function drinkPotion(run: TurnRun): TurnRun {
 }
 
 export function descend(run: TurnRun): TurnRun {
-  const stairs = run.tiles.find((t) => t.kind === "stairs" && t.revealed);
-  if (!stairs || run.player.keys <= 0 || run.phase !== "explore") return run;
-  if (run.floor >= 20) return run;
+  if (run.phase !== "explore" || run.floor >= 20) return run;
+  if (run.eliteArena) {
+    if (Object.values(run.monsters).some((m) => m.alive)) return run;
+  } else if (!run.bossArena) {
+    const stairs = run.tiles.find((t) => t.kind === "stairs" && t.revealed);
+    if (!stairs || run.player.keys <= 0) return run;
+  }
   const nextRun = clone(run);
   nextRun.floor += 1;
   nextRun.turn = 0;
@@ -486,26 +583,62 @@ export function descend(run: TurnRun): TurnRun {
   nextRun.player.passiveUsed = false;
   nextRun.monsters = {};
   nextRun.selectedId = null;
+  nextRun.eliteArena = false;
+  nextRun.bossArena = false;
+  nextRun.pendingTalent = [3, 6, 9, 12, 15, 18].includes(nextRun.floor);
   log(nextRun, `进入第 ${nextRun.floor} 层。`, "system");
   if (nextRun.floor === 20) {
-    nextRun.bossArena = true;
-    const dungeon = DUNGEONS[nextRun.dungeon];
-    const bossStats = BOSS_STATS[nextRun.dungeon];
-    const boss: TurnMonster = {
-      id: "boss", name: dungeon.boss, glyph: "crown", kind: "boss",
-      hp: bossStats.hp, maxHp: bossStats.hp, atk: bossStats.atk,
-      physRes: bossStats.physRes, magicRes: bossStats.magicRes,
-      interval: 3, nextTurn: 3, counterRate: 1, attackType: bossStats.atkType,
-      hasKey: false, stunned: 0, burn: 0, active: true, alive: true, lore: bossStats.lore,
-    };
-    nextRun.monsters[boss.id] = boss;
-    nextRun.selectedId = "boss";
-    nextRun.tiles = [];
-    log(nextRun, `${dungeon.boss} 出现在你面前。`, "epic");
+    createBossArena(nextRun);
+  } else if (nextRun.floor === 10) {
+    createEliteArena(nextRun);
   } else {
-    nextRun.bossArena = false;
     nextRun.tiles = createTiles(nextRun, nextRun.floor);
   }
+  return nextRun;
+}
+
+export function castScroll(run: TurnRun, index: number): TurnRun {
+  const scrollId = run.player.scrolls[index];
+  if (!scrollId || run.phase !== "explore") return run;
+  const nextRun = clone(run);
+  const scroll = SCROLLS[scrollId];
+  if (nextRun.player.mp < scroll.mp) return run;
+  nextRun.player.mp -= scroll.mp;
+  nextRun.player.scrolls.splice(index, 1);
+  const target = nextRun.selectedId ? nextRun.monsters[nextRun.selectedId] : null;
+  if (scroll.kind === "heal") {
+    nextRun.player.hp = Math.min(nextRun.player.maxHp, nextRun.player.hp + Math.round(nextRun.player.maxHp * scroll.mult));
+    log(nextRun, `${scroll.name}：恢复生命。`, "good");
+  } else if (scroll.kind === "shield") {
+    nextRun.player.shield += Math.round(nextRun.player.maxHp * scroll.mult);
+    log(nextRun, `${scroll.name}：获得护盾。`, "good");
+  } else if (target?.alive) {
+    playerAttackDamage(nextRun, target, nextRun.player.mag * scroll.mult, scroll.damageType);
+    if (scroll.id === "frost") target.stunned = Math.max(target.stunned, 1);
+  } else {
+    log(nextRun, "没有可选目标。", "bad");
+    return run;
+  }
+  if (nextRun.phase === "explore") advanceTurn(nextRun);
+  return nextRun;
+}
+
+export function chooseTalent(run: TurnRun, id: TalentId): TurnRun {
+  if (!run.pendingTalent || run.player.talents.includes(id)) return run;
+  const nextRun = clone(run);
+  nextRun.pendingTalent = false;
+  nextRun.player.talents.push(id);
+  if (id === "power") {
+    nextRun.player.atk += 2;
+    nextRun.player.mag += 2;
+  } else if (id === "vitality") {
+    nextRun.player.maxHp += 18;
+    nextRun.player.hp = Math.min(nextRun.player.maxHp, nextRun.player.hp + 18);
+  } else {
+    nextRun.player.maxMp += 10;
+    nextRun.player.mp = Math.min(nextRun.player.maxMp, nextRun.player.mp + 10);
+  }
+  log(nextRun, `天赋：${TALENTS[id].name}。`, "good");
   return nextRun;
 }
 
