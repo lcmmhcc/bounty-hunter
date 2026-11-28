@@ -330,7 +330,7 @@ function createTiles(run: TurnRun, floor: number): TurnTile[] {
     egg.gold = 8 + floor * 3;
     egg.flavor = "墙缝里有什么东西在发光。";
   }
-  const monsterCount = floor === 10 ? 5 : 5;
+  const monsterCount = floor === 10 ? 5 : 4;
   for (let i = 0; i < monsterCount; i += 1) {
     const candidates = rest.filter((t) =>
       t.kind === "empty" &&

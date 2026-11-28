@@ -502,6 +502,7 @@ export default function TurnGame() {
                       type="button"
                       className={`turn-tile ${tile.revealed ? "is-open" : ""} ${tile.kind === "stairs" ? "is-stairs" : ""} ${tile.kind === "chest" ? "is-chest" : ""} ${blocked ? "is-blocked" : ""} ${revealable ? "is-revealable" : ""} ${isTarget ? "is-target" : ""} ${tile.revealed && tile.kind === "empty" ? "is-empty" : ""}`}
                       data-kind={tile.kind}
+                      title={!tile.revealed ? (blocked ? (revealable ? "被封锁：可强行破开" : "被怪物封锁") : "未探索") : undefined}
                       onClick={() => {
                         if (!tile.revealed) {
                           if (!revealable) return;
