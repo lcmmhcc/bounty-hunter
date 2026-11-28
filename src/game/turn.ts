@@ -55,6 +55,7 @@ export interface TurnMonster {
   attackType: DamageType;
   hasKey: boolean;
   stunned: number;
+  controlImmuneUntil: number;
   burn: number;
   active: boolean;
   alive: boolean;
@@ -235,6 +236,7 @@ function makeMonster(run: TurnRun, kind: MonsterKind, floor: number, index: numb
     attackType: index % 4 === 1 ? "magic" : "physical",
     hasKey,
     stunned: 0,
+    controlImmuneUntil: 0,
     burn: 0,
     active: false,
     alive: true,
@@ -307,7 +309,7 @@ function createBossArena(run: TurnRun): void {
     hp: bossStats.hp, maxHp: bossStats.hp, atk: bossStats.atk,
     physRes: bossStats.physRes, magicRes: bossStats.magicRes,
     interval: 3, nextTurn: 3, counterRate: 1, attackType: bossStats.atkType,
-    hasKey: false, stunned: 0, burn: 0, active: true, alive: true, lore: bossStats.lore,
+    hasKey: false, stunned: 0, controlImmuneUntil: 0, burn: 0, active: true, alive: true, lore: bossStats.lore,
   };
   run.monsters[boss.id] = boss;
   run.selectedId = "boss";
@@ -537,7 +539,7 @@ export function castSkill(run: TurnRun, index: number): TurnRun {
     }
   } else if (target && target.alive) {
     playerAttackDamage(nextRun, target, (skill.damageType === "magic" ? p.mag : p.atk) * skill.mult, skill.damageType);
-    if (skill.stun) target.stunned = skill.stun;
+    if (skill.stun) applyControl(nextRun, target, skill.stun);
     if (skill.burn) target.burn = skill.burn;
   } else {
     log(nextRun, "没有可选目标。", "bad");
@@ -597,6 +599,16 @@ export function descend(run: TurnRun): TurnRun {
   return nextRun;
 }
 
+function applyControl(run: TurnRun, target: TurnMonster, turns: number): void {
+  if (target.kind === "boss" && target.controlImmuneUntil > run.turn) {
+    log(run, `${target.name} 处于控制免疫。`, "bad");
+    return;
+  }
+  target.stunned = Math.max(target.stunned, turns);
+  if (target.kind === "boss") target.controlImmuneUntil = run.turn + 3;
+  log(run, `${target.name} 被控制 ${turns} 次行动。`, "good");
+}
+
 export function castScroll(run: TurnRun, index: number): TurnRun {
   const scrollId = run.player.scrolls[index];
   if (!scrollId || run.phase !== "explore") return run;
@@ -614,12 +626,26 @@ export function castScroll(run: TurnRun, index: number): TurnRun {
     log(nextRun, `${scroll.name}：获得护盾。`, "good");
   } else if (target?.alive) {
     playerAttackDamage(nextRun, target, nextRun.player.mag * scroll.mult, scroll.damageType);
-    if (scroll.id === "frost") target.stunned = Math.max(target.stunned, 1);
+    if (scroll.id === "frost") applyControl(nextRun, target, 1);
   } else {
     log(nextRun, "没有可选目标。", "bad");
     return run;
   }
   if (nextRun.phase === "explore") advanceTurn(nextRun);
+  return nextRun;
+}
+
+export function buyScroll(run: TurnRun): TurnRun {
+  if (run.phase !== "explore" || run.player.gold < 25) return run;
+  const nextRun = clone(run);
+  if (nextRun.player.scrolls.length >= 4) {
+    log(nextRun, "卷轴栏已满。", "bad");
+    return nextRun;
+  }
+  const scroll = pick(nextRun, Object.keys(SCROLLS) as ScrollId[]);
+  nextRun.player.gold -= 25;
+  nextRun.player.scrolls.push(scroll);
+  log(nextRun, `黑市购入 ${SCROLLS[scroll].name}，花费 25 金币。`, "good");
   return nextRun;
 }
 

@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { ClassId } from "../game/types";
 import {
   CLASSES, DUNGEONS, SCROLLS, TALENTS, basicAttack, canReveal, castScroll,
-  castSkill, chooseTalent, currentMonster, descend, drinkPotion, floorName,
+  buyScroll, castSkill, chooseTalent, currentMonster, descend, drinkPotion, floorName,
   isBlocked, revealTile, selectMonster, startRun,
   type DungeonId, type TurnRun,
 } from "../game/turn";
@@ -135,6 +135,9 @@ export default function TurnGame() {
           <div className="turn-scrolls">
             <span>卷轴 {run.player.scrolls.length}/4</span>
             {run.player.scrolls.length === 0 && <em>宝箱/精英掉落</em>}
+            <button type="button" className="turn-shop" disabled={run.player.gold < 25 || run.player.scrolls.length >= 4 || run.phase !== "explore"} onClick={() => act(buyScroll(run))}>
+              黑市 25G
+            </button>
             {run.player.scrolls.map((id, index) => (
               <button key={`${id}-${index}`} type="button" disabled={run.phase !== "explore"} onClick={() => act(castScroll(run, index))}>
                 {SCROLLS[id].name} · {SCROLLS[id].mp} MP

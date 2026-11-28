@@ -945,3 +945,8 @@
 @media (max-width: 760px) {
   .turn-talent-grid { grid-template-columns: 1fr; }
 }
+
+.turn-scrolls .turn-shop {
+  border-color: rgba(111, 178, 166, 0.3);
+  color: var(--turn-teal);
+}
