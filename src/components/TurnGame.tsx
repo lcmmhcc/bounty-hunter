@@ -15,6 +15,7 @@ import {
 import { HunterPortrait, Icon } from "./Icons";
 import { Bar } from "./ui";
 import "../styles/turn.css";
+import "../styles/turn-hearth.css";
 
 export default function TurnGame() {
   const [screen, setScreen] = useState<"title" | "run">("title");
@@ -499,7 +500,8 @@ export default function TurnGame() {
                     <button
                       key={tile.index}
                       type="button"
-                      className={`turn-tile ${tile.revealed ? "is-open" : ""} ${tile.kind === "stairs" ? "is-stairs" : ""} ${tile.kind === "chest" ? "is-chest" : ""} ${blocked ? "is-blocked" : ""} ${revealable ? "is-revealable" : ""} ${isTarget ? "is-target" : ""}`}
+                      className={`turn-tile ${tile.revealed ? "is-open" : ""} ${tile.kind === "stairs" ? "is-stairs" : ""} ${tile.kind === "chest" ? "is-chest" : ""} ${blocked ? "is-blocked" : ""} ${revealable ? "is-revealable" : ""} ${isTarget ? "is-target" : ""} ${tile.revealed && tile.kind === "empty" ? "is-empty" : ""}`}
+                      data-kind={tile.kind}
                       onClick={() => {
                         if (!tile.revealed) {
                           if (!revealable) return;
@@ -511,10 +513,13 @@ export default function TurnGame() {
                       disabled={!tile.revealed && !revealable}
                     >
                       {!tile.revealed ? (
-                        <span className="turn-tile-hidden">{blocked ? (revealable ? "破" : "锁") : "?"}</span>
+                        <span className="turn-tile-hidden">
+                          <span className="turn-card-rune">✦</span>
+                          <span className="turn-card-state">{blocked ? (revealable ? "破" : "锁") : "?"}</span>
+                        </span>
                       ) : monster?.alive ? (
                         <span className="turn-monster">
-                          <Icon name={monster.glyph} size={26} />
+                          <span className="turn-monster-portrait"><Icon name={monster.glyph} size={30} /></span>
                           <i className="turn-monster-hp"><span style={{ width: `${(monster.hp / monster.maxHp) * 100}%` }} /></i>
                           <em>{monster.name.replace("（精英）", "")}</em>
                           {run.selectedId === monster.id && <b className="turn-reticle">◎</b>}
