@@ -8,3 +8,5 @@ dist
 tools
 
 .vite
+
+move/Pub.*.toml

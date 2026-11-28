@@ -9,7 +9,7 @@ use sui::random::{Self, Random};
 
 const MAX_FLOOR: u8 = 20;
 const MONSTERS: u64 = 5;
-const MAX_ACTIONS: u64 = 64;
+const MAX_ACTIONS: u64 = 256;
 
 const STATUS_ACTIVE: u8 = 0;
 const STATUS_FINISHED: u8 = 1;
@@ -274,6 +274,52 @@ fun next_u64(state: &mut u64): u64 {
     out as u64
 }
 
+
+#[allow(lint(public_random))]
+public fun bench_complete_floor_200(run: &mut Run, random: &Random, ctx: &mut TxContext) {
+    let mut actions = vector[];
+    let mut i: u64 = 0;
+    while (i < 195) {
+        vector::push_back(&mut actions, reveal());
+        i = i + 1;
+    };
+    vector::push_back(&mut actions, attack(0));
+    vector::push_back(&mut actions, attack(1));
+    vector::push_back(&mut actions, attack(2));
+    vector::push_back(&mut actions, attack(3));
+    vector::push_back(&mut actions, attack(4));
+    let next_seed = random::new_generator(random, ctx).generate_u64();
+    complete_floor_internal(run, actions, next_seed, ctx);
+}
+
+#[allow(lint(public_random))]
+public fun bench_complete_floor_40(run: &mut Run, random: &Random, ctx: &mut TxContext) {
+    let mut actions = vector[];
+    let mut i: u64 = 0;
+    while (i < 35) {
+        vector::push_back(&mut actions, reveal());
+        i = i + 1;
+    };
+    vector::push_back(&mut actions, attack(0));
+    vector::push_back(&mut actions, attack(1));
+    vector::push_back(&mut actions, attack(2));
+    vector::push_back(&mut actions, attack(3));
+    vector::push_back(&mut actions, attack(4));
+    let next_seed = random::new_generator(random, ctx).generate_u64();
+    complete_floor_internal(run, actions, next_seed, ctx);
+}
+
+#[allow(lint(public_random))]
+public fun bench_complete_floor(run: &mut Run, random: &Random, ctx: &mut TxContext) {
+    let mut actions = vector[];
+    vector::push_back(&mut actions, attack(0));
+    vector::push_back(&mut actions, attack(1));
+    vector::push_back(&mut actions, attack(2));
+    vector::push_back(&mut actions, attack(3));
+    vector::push_back(&mut actions, attack(4));
+    let next_seed = random::new_generator(random, ctx).generate_u64();
+    complete_floor_internal(run, actions, next_seed, ctx);
+}
 
 public fun reveal(): Action { Action { kind: ACTION_REVEAL, target: 0, value: 0 } }
 public fun attack(target: u8): Action { Action { kind: ACTION_ATTACK, target, value: 0 } }
