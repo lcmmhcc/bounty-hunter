@@ -157,8 +157,14 @@ export default function TurnGame() {
           limit: 1,
         });
         const runId = owned.objects[0]?.objectId;
-        setRun(startRun(classId, dungeon, Date.now(), forgeBonus()));
-        if (runId) setChainRunId(runId);
+        let seed = Date.now();
+        if (runId) {
+          const object = await grpcClient.getObject({ objectId: runId, include: { json: true } });
+          const fields = object.object.json as { seed?: string | number } | null;
+          seed = Number(fields?.seed ?? seed);
+          setChainRunId(runId);
+        }
+        setRun(startRun(classId, dungeon, seed, forgeBonus()));
         setScreen("run");
         setChainStartMsg(`zkLogin 链上开局成功：${digest.slice(0, 12)}…`);
       } else {
@@ -554,6 +560,7 @@ export default function TurnGame() {
           <span>FLOOR {String(run.floor).padStart(2, "0")} / 20</span>
           <strong>{floorName(run.floor)}</strong>
           <em>{DUNGEONS[run.dungeon].name}</em>
+          <span className="turn-seed">SEED {run.seed.toString(16).slice(-8)}</span>
         </div>
         <div className="turn-hud-right">
           {chainSyncMsg && <span className="turn-sync-msg">{chainSyncMsg}</span>}

@@ -1264,3 +1264,13 @@
 .turn-tile.is-hit .monster-art { animation: monsterHit 0.38s ease-out; }
 .turn-tile.is-hit .monster-body { filter: brightness(2.2); }
 .turn-tile:hover .monster-art { transform: scale(1.04); transition: transform 120ms ease; }
+
+.turn-seed {
+  padding: 1px 6px;
+  border: 1px solid rgba(232, 182, 92, 0.32);
+  border-radius: 3px;
+  color: #c9a96e;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  background: rgba(20, 10, 5, 0.5);
+}
