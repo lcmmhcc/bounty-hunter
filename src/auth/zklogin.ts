@@ -9,14 +9,28 @@ const redirectUri =
 export const zkLoginConfigured = Boolean(apiKey && clientId);
 
 let flow: EnokiFlow | null = null;
+let cachedKeypair: Awaited<ReturnType<EnokiFlow["getKeypair"]>> | null = null;
 
 function getFlow(): EnokiFlow {
   if (!apiKey) throw new Error("VITE_ENOKI_API_KEY is not configured");
-  if (!flow) flow = new EnokiFlow({ apiKey });
+  if (!flow) {
+    flow = new EnokiFlow({ apiKey });
+    // @mysten/enoki 0.1.2 omits the network on nonce/zkp calls; Enoki's API
+    // defaults to mainnet, which fails for a Testnet-only public key.
+    const client = flow.enokiClient as unknown as {
+      createZkLoginNonce: (input: Record<string, unknown>) => Promise<unknown>;
+      createZkLoginZkp: (input: Record<string, unknown>) => Promise<unknown>;
+    };
+    const nonce = client.createZkLoginNonce.bind(client);
+    const zkp = client.createZkLoginZkp.bind(client);
+    client.createZkLoginNonce = (input) => nonce({ ...input, network: "testnet" });
+    client.createZkLoginZkp = (input) => zkp({ ...input, network: "testnet" });
+  }
   return flow;
 }
 
 export async function beginGoogleLogin(): Promise<void> {
+  cachedKeypair = null;
   if (!apiKey || !clientId) {
     throw new Error("zkLogin is not configured");
   }
@@ -29,6 +43,7 @@ export async function beginGoogleLogin(): Promise<void> {
 }
 
 export async function finishGoogleLogin(): Promise<string | null> {
+  cachedKeypair = null;
   if (!zkLoginConfigured) return null;
   const address = await getFlow().handleAuthCallback(window.location.hash);
   return address;
@@ -36,8 +51,10 @@ export async function finishGoogleLogin(): Promise<string | null> {
 
 export async function getZkLoginKeypair() {
   if (!zkLoginConfigured) return null;
+  if (cachedKeypair) return cachedKeypair;
   try {
-    return await getFlow().getKeypair();
+    cachedKeypair = await getFlow().getKeypair();
+    return cachedKeypair;
   } catch {
     return null;
   }

@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { ConnectButton, useCurrentAccount, useSignAndExecuteTransactionBlock, useSuiClient, useSuiClientQuery } from "@mysten/dapp-kit";
 import { TransactionBlock } from "@mysten/sui.js/transactions";
+import { Transaction } from "@mysten/sui/transactions";
 import { ORIGINAL_PACKAGE_ID, PACKAGE_ID } from "../constants";
 import { beginGoogleLogin, getZkLoginAddress, getZkLoginKeypair, zkLoginConfigured } from "../auth/zklogin";
+import { enokiSigner, grpcClient, startRunTransaction } from "../sui/grpc";
 import type { ClassId } from "../game/types";
 import {
   BOSS_AFFIXES, BOSS_VARIANTS, CLASSES, DUNGEONS, SCROLLS, TALENTS, TEMP_GEAR, basicAttack, buyShopItem, canReveal, castScroll,
@@ -112,8 +114,22 @@ export default function TurnGame() {
       if (zkAddress && !account) {
         const keypair = await getZkLoginKeypair();
         if (!keypair) throw new Error("zkLogin keypair 不可用");
-        const result = await suiClient.signAndExecuteTransactionBlock({ signer: keypair, transactionBlock: tx, options: { showObjectChanges: true } });
-        await applySeed(result);
+        setChainStartMsg("zkLogin 签名并执行 gRPC 交易…");
+        const result = await grpcClient.signAndExecuteTransaction({
+          transaction: startRunTransaction(dungeonIndex),
+          signer: enokiSigner(keypair as never) as never,
+        });
+        const digest = (result as { Transaction?: { digest?: string } }).Transaction?.digest ?? "unknown";
+        const owned = await grpcClient.listOwnedObjects({
+          owner: zkAddress,
+          type: `${PACKAGE_ID}::run::Run`,
+          limit: 1,
+        });
+        const runId = owned.objects[0]?.objectId;
+        setRun(startRun(classId, dungeon, Date.now(), forgeBonus()));
+        if (runId) setChainRunId(runId);
+        setScreen("run");
+        setChainStartMsg(`zkLogin 链上开局成功：${digest.slice(0, 12)}…`);
       } else {
         await new Promise<void>((resolve, reject) => {
           signAndExecute(
@@ -326,8 +342,17 @@ export default function TurnGame() {
       if (zkAddress && !account) {
         const keypair = await getZkLoginKeypair();
         if (!keypair) throw new Error("zkLogin keypair 不可用");
-        const result = await suiClient.signAndExecuteTransactionBlock({ signer: keypair, transactionBlock: tx });
-        setChainSyncMsg(`链上本层成功：${result.digest.slice(0, 12)}…`);
+        const floorTx = new Transaction();
+        floorTx.moveCall({
+          target: `${PACKAGE_ID}::run::bench_complete_floor`,
+          arguments: [floorTx.object(chainRunId), floorTx.object("0x8")],
+        });
+        const result = await grpcClient.signAndExecuteTransaction({
+          transaction: floorTx,
+          signer: enokiSigner(keypair as never) as never,
+        });
+        const digest = (result as { Transaction?: { digest?: string } }).Transaction?.digest ?? "unknown";
+        setChainSyncMsg(`链上本层成功：${digest.slice(0, 12)}…`);
         return true;
       } else {
         await new Promise<void>((resolve, reject) => {

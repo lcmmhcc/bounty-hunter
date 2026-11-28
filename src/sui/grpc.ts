@@ -1,0 +1,31 @@
+import { SuiGrpcClient } from "@mysten/sui/grpc";
+import { Transaction } from "@mysten/sui/transactions";
+
+export const grpcClient = new SuiGrpcClient({
+  network: "testnet",
+  baseUrl: "https://fullnode.testnet.sui.io:443",
+});
+
+export function enokiSigner(keypair: {
+  sign: (bytes: Uint8Array) => Promise<Uint8Array>;
+  getKeyScheme: () => unknown;
+  getPublicKey: () => { toSuiAddress: () => string };
+  signTransactionBlock: (bytes: Uint8Array) => Promise<{ signature: string; bytes: string }>;
+}) {
+  return {
+    sign: (bytes: Uint8Array) => keypair.sign(bytes),
+    getKeyScheme: () => keypair.getKeyScheme(),
+    getPublicKey: () => keypair.getPublicKey(),
+    toSuiAddress: () => keypair.getPublicKey().toSuiAddress(),
+    signTransaction: (bytes: Uint8Array) => keypair.signTransactionBlock(bytes),
+  };
+}
+
+export function startRunTransaction(dungeonIndex: number): Transaction {
+  const tx = new Transaction();
+  tx.moveCall({
+    target: `${import.meta.env.VITE_PACKAGE_ID ?? "0x7693729a8ed59015b37d9559ce472b58b6d8eb34e69336e4f03bf725d7834450"}::run::start_run`,
+    arguments: [tx.pure.u8(dungeonIndex), tx.object("0x8")],
+  });
+  return tx;
+}

@@ -22,7 +22,7 @@
 | 回合制引擎 | ✅ 本地版：4 邻接翻格、8 格封锁、普攻反击/技能不反击、物抗/魔抗 |
 | Move 合约 | 🚧 `run.move` 单层回放骨架已加；`equipment.move` 待实现 |
 | 每层 Move 回放 | 🚧 骨架编译通过、3 个单测通过；localnet 单层约 0.001 SUI |
-| 测试网部署 | ✅ Testnet 包已发布；Devnet 也完成徽章 → 6 点 forge 实测 |
+| 测试网部署 | ✅ Testnet 包 + Google zkLogin + 浏览器 21 笔交易通过 |
 
 ---
 
@@ -66,6 +66,7 @@ cd move && sui move test
 | [BENCHMARK.md](BENCHMARK.md) | 单层 Move 回放 gas 结果 |
 | [DEVNET_TEST.md](DEVNET_TEST.md) | Devnet 发布、faucet、徽章/forge 实测 |
 | [TESTNET_TEST.md](TESTNET_TEST.md) | Testnet 发布、钱包、zkLogin 目标网络 |
+| [ZKLOGIN_TEST.md](ZKLOGIN_TEST.md) | Google zkLogin + 浏览器 21 笔 Testnet 交易实测 |
 | [SIMULATION.md](SIMULATION.md) | 本地 20 层完整一局模拟结果 |
 
 ---
