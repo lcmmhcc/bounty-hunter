@@ -5,8 +5,8 @@ import { ORIGINAL_PACKAGE_ID, PACKAGE_ID } from "../constants";
 import { beginGoogleLogin, getZkLoginAddress, getZkLoginKeypair, zkLoginConfigured } from "../auth/zklogin";
 import type { ClassId } from "../game/types";
 import {
-  BOSS_AFFIXES, CLASSES, DUNGEONS, SCROLLS, TALENTS, basicAttack, canReveal, castScroll,
-  buyScroll, castSkill, chooseTalent, currentMonster, descend, drinkPotion, floorName,
+  BOSS_AFFIXES, CLASSES, DUNGEONS, SCROLLS, TALENTS, basicAttack, buyShopItem, canReveal, castScroll,
+  shopStock, castSkill, chooseTalent, currentMonster, descend, drinkPotion, floorName,
   isBlocked, revealTile, selectMonster, startRun,
   type DungeonId, type EquipmentBonus, type TurnRun,
 } from "../game/turn";
@@ -20,6 +20,7 @@ export default function TurnGame() {
   const [dungeon, setDungeon] = useState<DungeonId>("abyss");
   const [run, setRun] = useState<TurnRun | null>(null);
   const [forgeOpen, setForgeOpen] = useState(false);
+  const [shopOpen, setShopOpen] = useState(false);
   const [badgePoints, setBadgePoints] = useState(() => Number(window.localStorage.getItem("abyss:badgePoints") ?? 0));
   const [forged, setForged] = useState<string[]>(() => {
     try { return JSON.parse(window.localStorage.getItem("abyss:forged") ?? "[]") as string[]; } catch { return []; }
@@ -288,8 +289,8 @@ export default function TurnGame() {
           <div className="turn-scrolls">
             <span>卷轴 {run.player.scrolls.length}/4</span>
             {run.player.scrolls.length === 0 && <em>宝箱/精英掉落</em>}
-            <button type="button" className="turn-shop" disabled={run.player.gold < 25 || run.player.scrolls.length >= 4 || run.phase !== "explore"} onClick={() => act(buyScroll(run))}>
-              黑市 25G
+            <button type="button" className="turn-shop" disabled={run.phase !== "explore"} onClick={() => setShopOpen(true)}>
+              商店
             </button>
             {run.player.scrolls.map((id, index) => (
               <button key={`${id}-${index}`} type="button" disabled={run.phase !== "explore"} onClick={() => act(castScroll(run, index))}>
@@ -420,6 +421,28 @@ export default function TurnGame() {
         </button>
         <div className="turn-hint">每次操作推进 1 回合 · 技能不触发反击</div>
       </footer>
+
+      {shopOpen && (
+        <div className="turn-shop-overlay">
+          <div>
+            <span>SCROLL SHOP</span>
+            <h2>卷轴商店</h2>
+            <p>每层库存固定；购买不消耗回合，卷轴栏最多 4 张。</p>
+            <div className="turn-shop-list">
+              {shopStock(run).map((item, index) => (
+                <div key={`${item.id}-${index}`}>
+                  <div><strong>{SCROLLS[item.id].name}</strong><em>{SCROLLS[item.id].desc}</em></div>
+                  <button type="button" disabled={item.bought || run.player.gold < item.price || run.player.scrolls.length >= 4} onClick={() => act(buyShopItem(run, index))}>
+                    {item.bought ? "已售" : `${item.price} G`}
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div className="turn-shop-gold">金币 {run.player.gold}</div>
+            <button type="button" className="turn-forge-close" onClick={() => setShopOpen(false)}>关闭</button>
+          </div>
+        </div>
+      )}
 
       {run.pendingTalent && (
         <div className="turn-talent">

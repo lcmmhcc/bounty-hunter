@@ -147,6 +147,7 @@ export interface TurnRun {
   eliteArena: boolean;
   pendingTalent: boolean;
   bossAffixes: string[];
+  shopBought: number[];
 }
 
 export const DUNGEONS: Record<DungeonId, { id: DungeonId; name: string; boss: string; desc: string; color: string }> = {
@@ -380,6 +381,7 @@ export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()
     eliteArena: false,
     pendingTalent: false,
     bossAffixes: [],
+    shopBought: [],
   };
   run.player.atk += bonus.atk ?? 0;
   run.player.mag += bonus.mag ?? 0;
@@ -401,6 +403,7 @@ function clone(run: TurnRun): TurnRun {
     monsters: Object.fromEntries(Object.entries(run.monsters).map(([id, m]) => [id, { ...m }])),
     log: [...run.log],
     bossAffixes: [...run.bossAffixes],
+    shopBought: [...run.shopBought],
   };
 }
 
@@ -645,6 +648,7 @@ export function descend(run: TurnRun): TurnRun {
   nextRun.player.atk += 2;
   nextRun.player.mag += 2;
   nextRun.player.passiveUsed = false;
+  nextRun.shopBought = [];
   nextRun.monsters = {};
   nextRun.selectedId = null;
   nextRun.eliteArena = false;
@@ -694,6 +698,32 @@ export function castScroll(run: TurnRun, index: number): TurnRun {
     return run;
   }
   if (nextRun.phase === "explore") advanceTurn(nextRun);
+  return nextRun;
+}
+
+const SHOP_ORDER: ScrollId[] = ["fire", "frost", "heal", "ward"];
+
+export function shopStock(run: TurnRun): { id: ScrollId; price: number; bought: boolean }[] {
+  const base = (run.seed + run.floor * 977) >>> 0;
+  return [0, 1, 2].map((offset) => {
+    const id = SHOP_ORDER[(base + offset * 3) % SHOP_ORDER.length];
+    const price = 18 + SCROLLS[id].mp * 2;
+    return { id, price, bought: run.shopBought.includes(offset) };
+  });
+}
+
+export function buyShopItem(run: TurnRun, index: number): TurnRun {
+  const stock = shopStock(run)[index];
+  if (!stock || stock.bought || run.phase !== "explore" || run.player.gold < stock.price) return run;
+  const nextRun = clone(run);
+  if (nextRun.player.scrolls.length >= 4) {
+    log(nextRun, "卷轴栏已满。", "bad");
+    return nextRun;
+  }
+  nextRun.player.gold -= stock.price;
+  nextRun.player.scrolls.push(stock.id);
+  nextRun.shopBought.push(index);
+  log(nextRun, `商店购入 ${SCROLLS[stock.id].name}，花费 ${stock.price} 金币。`, "good");
   return nextRun;
 }
 
