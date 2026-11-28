@@ -1,6 +1,6 @@
 # 深渊悬赏 · ABYSS BOUNTY
 
-> 设计已定稿；前端已换成 **5×6 / 20 层 / 回合制** 本地原型，链上回放与 zkLogin 尚未接入。
+> 设计已定稿；前端为 **5×6 / 20 层 / 回合制**，已接 **Google zkLogin + Sui gRPC + Testnet**；每层 `complete_floor` 仍是 bench 回放，真实动作回放待完成。
 
 基于 SUI 的赏金猎人 Roguelike：**5×6 迷雾探索 + 回合制战斗 + 每层 Move 回放 + 装备 NFT**。
 
@@ -18,11 +18,15 @@
 
 | 模块 | 状态 |
 | --- | --- |
-| 可玩前端 | ✅ 5×6 / 20 层 / 第 10 精英 / 第 20 Boss / 卷轴商店 / 天赋 / 锻造；本地完整一局模拟通过 |
-| 回合制引擎 | ✅ 本地版：4 邻接翻格、8 格封锁、普攻反击/技能不反击、物抗/魔抗 |
-| Move 合约 | 🚧 `run.move` 单层回放骨架已加；`equipment.move` 待实现 |
-| 每层 Move 回放 | 🚧 骨架编译通过、3 个单测通过；localnet 单层约 0.001 SUI |
-| 测试网部署 | ✅ Testnet 包 + Google zkLogin + 浏览器 21 笔交易通过 |
+| 可玩前端 | ✅ 5×6 / 20 层 / 第 10 精英 / 第 20 Boss / 卷轴商店 / 天赋 / 锻造 / 回合制战斗 |
+| 战斗表现 | ✅ 技能先选中后指定目标；群伤点任意格；斜斩/箭矢/火焰/冰晶/伤害数字/棋盘震动 |
+| UI | ✅ 炉石酒馆风桌面 + 手机响应式；程序化怪物头像、生命宝石、待机/命中动画 |
+| 本地模拟 | ✅ `npm run sim`：20 层 victory，759 步 |
+| Move 合约 | ✅ `run.move` 单层骨架 + `badge.move` + `equipment.move`；单元测试 10/10 |
+| zkLogin | ✅ Google zkLogin + Enoki + Sui gRPC；生产站已验证 |
+| Testnet 链路 | ✅ `start_run` + 20 次楼层交易，共 21 笔；最终 `floor=20, status=1` |
+| 真实 Move 回放 | 🚧 当前提交 `bench_complete_floor`，尚未回放本地真实 actions |
+| NFT/forge 前端 | 🚧 Move 已在 Devnet 实测；前端 forge 仍以本地属性加成为主 |
 
 ---
 
@@ -36,6 +40,7 @@ npm run dev
 ```bash
 npm run build
 npm run lint
+npm run sim
 ```
 
 合约（含单层回放骨架）：
@@ -68,14 +73,16 @@ cd move && sui move test
 | [TESTNET_TEST.md](TESTNET_TEST.md) | Testnet 发布、钱包、zkLogin 目标网络 |
 | [ZKLOGIN_TEST.md](ZKLOGIN_TEST.md) | Google zkLogin + 浏览器 21 笔 Testnet 交易实测 |
 | [SIMULATION.md](SIMULATION.md) | 本地 20 层完整一局模拟结果 |
+| [FINAL_TEST.md](FINAL_TEST.md) | 最终验收：构建、模拟、Move 测试、zkLogin、已知限制 |
 
 ---
 
 ## 已知限制
 
-- 前端已实现 5×6/20 层/回合制本地原型；已接 Devnet 钱包读取与 `equipment::forge` 交易入口，但尚未接 Sui 每层 seed、zkLogin 和完整 Move 回放。
-- `run.move` 只是单层回放骨架，不是完整 20 层内容。
-- 每局 21 笔交易、21 次钱包确认；gas 需要单层 benchmark。
+- **每层 Move 回放仍是 bench 版本**：前端提交 `bench_complete_floor`，Move 内部固定 5 只怪 + 5 次攻击；还不是本地 5×6 地图、4 怪、真实动作的回放。
+- `run.move` 只维护层数、seed、HP/MP、击杀数与固定怪物数组；没有地图格、翻格、钥匙、楼梯、商店、卷轴、天赋的链上状态。
+- **NFT/forge 前端未接 zkLogin**：Move 的 Badge/Equipment/forge 已在 Devnet 实测，但前端 forge 仍是本地加成，不是 zkLogin 地址上的 NFT 交易。
+- 怪物图是程序化 CSS/SVG 头像，不是正式手绘立绘。
+- 21 笔交易需要 21 次确认；gas 与移动端体验仍需继续优化。
 - 分数/路线公开、可复现；接受离线模拟和 farm。
 - 装备 NFT soulbound；赛季淘汰用“赛季使用资格”，不是删除。
-- SDK 仍是旧版 `@mysten/sui.js` / dapp-kit；上生产前升级到 gRPC 版本。
