@@ -1,0 +1,47 @@
+name: Deploy to Vercel
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - name: Skip without Vercel secrets
+        if: ${{ env.VERCEL_TOKEN == '' }}
+        run: echo "VERCEL_TOKEN not configured. Add VERCEL_TOKEN / VERCEL_ORG_ID / VERCEL_PROJECT_ID to deploy."
+
+      - uses: actions/checkout@v4
+        if: ${{ env.VERCEL_TOKEN != '' }}
+
+      - uses: pnpm/action-setup@v4
+        if: ${{ env.VERCEL_TOKEN != '' }}
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        if: ${{ env.VERCEL_TOKEN != '' }}
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install
+        if: ${{ env.VERCEL_TOKEN != '' }}
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        if: ${{ env.VERCEL_TOKEN != '' }}
+        run: pnpm build
+
+      - name: Deploy
+        if: ${{ env.VERCEL_TOKEN != '' }}
+        run: npx vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN"
