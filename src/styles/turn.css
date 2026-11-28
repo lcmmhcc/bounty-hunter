@@ -1082,3 +1082,70 @@
   color: var(--turn-muted);
   cursor: pointer;
 }
+
+.turn-connect {
+  margin-left: 6px;
+}
+
+.turn-connect button {
+  font-size: 10px !important;
+  height: 28px !important;
+  border-radius: 3px !important;
+}
+
+.turn-chain-forge {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(111, 178, 166, 0.2);
+}
+
+.turn-chain-forge > span {
+  color: var(--turn-teal);
+  font-size: 9px;
+  letter-spacing: 0.2em;
+}
+
+.turn-chain-forge p {
+  margin: 6px 0 10px;
+  color: #817e73;
+}
+
+.turn-chain-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #9c9585;
+  font-size: 10px;
+}
+
+.turn-chain-row b {
+  color: var(--turn-gold);
+}
+
+.turn-chain-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.turn-chain-actions button {
+  padding: 5px 9px;
+  border: 1px solid rgba(111, 178, 166, 0.28);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--turn-teal);
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.turn-chain-actions button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.turn-chain-msg {
+  margin-top: 8px;
+  color: #b6a98f;
+  font-size: 10px;
+}

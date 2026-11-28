@@ -22,7 +22,7 @@
 | 回合制引擎 | ✅ 本地版：4 邻接翻格、8 格封锁、普攻反击/技能不反击、物抗/魔抗 |
 | Move 合约 | 🚧 `run.move` 单层回放骨架已加；`equipment.move` 待实现 |
 | 每层 Move 回放 | 🚧 骨架编译通过、3 个单测通过；localnet 单层约 0.001 SUI |
-| 测试网部署 | ✅ Move 包已发布 Devnet；前端仍本地回合制 |
+| 测试网部署 | ✅ Move 包已发布 Devnet；前端已接 Devnet 钱包读取/链上 forge（需徽章） |
 
 ---
 
@@ -70,7 +70,7 @@ cd move && sui move test
 
 ## 已知限制
 
-- 前端已实现 5×6/20 层/回合制本地原型；尚未接 Sui seed、zkLogin、Move 回放和装备 NFT。
+- 前端已实现 5×6/20 层/回合制本地原型；已接 Devnet 钱包读取与 `equipment::forge` 交易入口，但尚未接 Sui 每层 seed、zkLogin 和完整 Move 回放。
 - `run.move` 只是单层回放骨架，不是完整 20 层内容。
 - 每局 21 笔交易、21 次钱包确认；gas 需要单层 benchmark。
 - 分数/路线公开、可复现；接受离线模拟和 farm。

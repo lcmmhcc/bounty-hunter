@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { ConnectButton, useCurrentAccount, useSignAndExecuteTransactionBlock, useSuiClientQuery } from "@mysten/dapp-kit";
+import { TransactionBlock } from "@mysten/sui.js/transactions";
+import { PACKAGE_ID } from "../constants";
 import type { ClassId } from "../game/types";
 import {
   CLASSES, DUNGEONS, SCROLLS, TALENTS, basicAttack, canReveal, castScroll,
@@ -20,6 +23,23 @@ export default function TurnGame() {
   const [forged, setForged] = useState<string[]>(() => {
     try { return JSON.parse(window.localStorage.getItem("abyss:forged") ?? "[]") as string[]; } catch { return []; }
   });
+  const account = useCurrentAccount();
+  const [chainMsg, setChainMsg] = useState("");
+  const { mutate: signAndExecute, isPending: chainPending } = useSignAndExecuteTransactionBlock();
+  const { data: ownedBadges } = useSuiClientQuery(
+    "getOwnedObjects",
+    {
+      owner: account?.address ?? "",
+      filter: { StructType: `${PACKAGE_ID}::badge::Badge` },
+      options: { showContent: true },
+    },
+    { enabled: Boolean(account?.address) },
+  );
+  const badgeObjects = (ownedBadges?.data ?? []).map((entry) => ({
+    id: entry.data?.objectId ?? "",
+    kind: Number((entry.data?.content as { fields?: { kind?: string | number } } | undefined)?.fields?.kind ?? 0),
+  })).filter((badge) => badge.id);
+  const chainPoints = badgeObjects.reduce((sum, badge) => sum + (badge.kind === 3 ? 3 : 2), 0);
 
   const forgeBonus = (): EquipmentBonus => {
     const bonus: EquipmentBonus = {};
@@ -42,6 +62,36 @@ export default function TurnGame() {
     setForged(items);
     window.localStorage.setItem("abyss:badgePoints", String(points));
     window.localStorage.setItem("abyss:forged", JSON.stringify(items));
+  };
+
+  const forgeOnChain = (slot: number, item: number) => {
+    if (!account) { setChainMsg("先连接钱包"); return; }
+    let points = 0;
+    const chosen: string[] = [];
+    for (const badge of badgeObjects) {
+      if (points >= 6) break;
+      points += badge.kind === 3 ? 3 : 2;
+      chosen.push(badge.id);
+    }
+    if (points < 6) { setChainMsg("徽章点数不足（需要 6 点）"); return; }
+    const tx = new TransactionBlock();
+    tx.moveCall({
+      target: `${PACKAGE_ID}::equipment::forge`,
+      arguments: [
+        tx.makeMoveVec({ objects: chosen.map((id) => tx.object(id)) }),
+        tx.pure(slot),
+        tx.pure(item),
+        tx.pure(1),
+        tx.object("0x6"),
+      ],
+    });
+    signAndExecute(
+      { transactionBlock: tx },
+      {
+        onSuccess: (result) => setChainMsg(`链上锻造成功：${result.digest.slice(0, 12)}…`),
+        onError: (error) => setChainMsg(`锻造失败：${error.message}`),
+      },
+    );
   };
 
   if (screen === "title" || !run) {
@@ -98,6 +148,7 @@ export default function TurnGame() {
               徽章 / 锻造 <b>{badgePoints}</b>
             </button>
             <span>目标 Boss 徽章 +3 点 · 6 点锻造 1 件装备</span>
+            <span className="turn-connect"><ConnectButton /></span>
           </div>
           <button type="button" className="turn-start" onClick={begin}>
             开始下潜 <span>DESCEND</span>
@@ -129,6 +180,21 @@ export default function TurnGame() {
                 ))}
               </div>
               <div className="turn-forge-owned">已锻造：{forged.length ? forged.join("、") : "无"}</div>
+              <div className="turn-chain-forge">
+                <span>DEVNET · ON-CHAIN</span>
+                <p>连接钱包读取 `badge::Badge`。链上锻造会烧毁徽章并 mint 绑定装备（Move `equipment::forge`）。</p>
+                <div className="turn-chain-row">
+                  <ConnectButton />
+                  <b>徽章点 {chainPoints}</b>
+                  <span>{badgeObjects.length} 个徽章</span>
+                </div>
+                <div className="turn-chain-actions">
+                  <button type="button" disabled={chainPending || chainPoints < 6} onClick={() => forgeOnChain(0, 0)}>链上锻造 · 灰烬之刃</button>
+                  <button type="button" disabled={chainPending || chainPoints < 6} onClick={() => forgeOnChain(1, 0)}>链上锻造 · 铁誓</button>
+                  <button type="button" disabled={chainPending || chainPoints < 6} onClick={() => forgeOnChain(2, 0)}>链上锻造 · 猎手印记</button>
+                </div>
+                {chainMsg && <div className="turn-chain-msg">{chainMsg}</div>}
+              </div>
               <button type="button" className="turn-forge-close" onClick={() => setForgeOpen(false)}>关闭</button>
             </div>
           </div>

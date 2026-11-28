@@ -33,6 +33,14 @@
   - 最终 Run 状态：`floor=20`、`status=1`、`kills=100`、`perfect_floors=20`、`turns=100`
   - 20 笔全部 `success`。
 
+## 前端 Devnet 接线
+
+- 新前端默认 Devnet；
+- 标题页/锻造页有 `Connect Wallet`；
+- 锻造页会读取钱包里的 `badge::Badge`；
+- 有 ≥6 点时，可点“链上锻造”调用 v2 `equipment::forge`；
+- 该交易会烧毁徽章并 mint soulbound 装备。
+
 ## 已验证
 
 - 生成 ed25519 测试钱包；
