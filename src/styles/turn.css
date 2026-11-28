@@ -1359,3 +1359,18 @@
   white-space: nowrap;
   color: #8f9fbd;
 }
+
+.turn-egg {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  gap: 3px;
+  color: #c8a7e8;
+}
+
+.turn-egg em {
+  font-size: 9px;
+  font-style: normal;
+}

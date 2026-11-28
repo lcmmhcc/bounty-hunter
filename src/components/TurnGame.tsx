@@ -415,7 +415,7 @@ export default function TurnGame() {
               商店
             </button>
             {run.player.scrolls.map((id, index) => (
-              <button key={`${id}-${index}`} type="button" disabled={run.phase !== "explore"} onClick={() => act(castScroll(run, index))}>
+              <button key={`${id}-${index}`} type="button" disabled={run.phase !== "explore" || run.player.mp < SCROLLS[id].mp} onClick={() => act(castScroll(run, index))}>
                 {SCROLLS[id].name} · {SCROLLS[id].mp} MP
               </button>
             ))}
@@ -486,6 +486,8 @@ export default function TurnGame() {
                         <span className="turn-stairs"><Icon name="stairs" size={24} /><em>楼梯</em></span>
                       ) : tile.kind === "chest" ? (
                         <span className="turn-chest"><Icon name="chest" size={24} /><em>宝箱</em></span>
+                      ) : tile.kind === "egg" ? (
+                        <span className="turn-egg"><Icon name="rune" size={24} /><em>彩蛋</em></span>
                       ) : tile.kind === "start" ? (
                         <span className="turn-start-tile">入口</span>
                       ) : (

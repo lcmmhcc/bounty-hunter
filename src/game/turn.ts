@@ -4,7 +4,7 @@ export type DungeonId = "abyss" | "stone" | "pirate";
 export type RunPhase = "explore" | "victory" | "defeat";
 export type DamageType = "physical" | "magic" | "true";
 export type MonsterKind = "normal" | "ranged" | "elite" | "boss";
-export type TileKind = "start" | "empty" | "monster" | "chest" | "stairs";
+export type TileKind = "start" | "empty" | "monster" | "chest" | "stairs" | "egg";
 export type ScrollId = "fire" | "frost" | "heal" | "ward";
 export type TalentId = "power" | "vitality" | "focus";
 export type GearSlot = "weapon" | "armor" | "trinket";
@@ -316,6 +316,13 @@ function createTiles(run: TurnRun, floor: number): TurnTile[] {
   chest.gold = 12 + floor * 2;
   chest.potion = next(run) < 0.35;
   chest.flavor = "一只上锁的箱子。";
+  const eggCandidates = rest.filter((t) => t !== chest && t.kind === "empty");
+  const egg = eggCandidates.length ? pick(run, eggCandidates) : null;
+  if (egg) {
+    egg.kind = "egg";
+    egg.gold = 8 + floor * 3;
+    egg.flavor = "墙缝里有什么东西在发光。";
+  }
   const monsterCount = floor === 10 ? 5 : 5;
   for (let i = 0; i < monsterCount; i += 1) {
     const candidates = rest.filter((t) =>
@@ -638,6 +645,16 @@ export function revealTile(run: TurnRun, index: number): TurnRun {
     }
     log(nextRun, `打开宝箱：${tile.gold ?? 0} 金币${tile.potion ? "，1 瓶药剂" : ""}${foundScroll ? "，1 张卷轴" : ""}。`, "good");
     tile.kind = "empty";
+  } else if (tile.kind === "egg") {
+    nextRun.player.gold += tile.gold ?? 0;
+    if (nextRun.player.scrolls.length < 4 && next(nextRun) < 0.5) {
+      const scroll = pick(nextRun, Object.keys(SCROLLS) as ScrollId[]);
+      nextRun.player.scrolls.push(scroll);
+      log(nextRun, `彩蛋：${tile.gold ?? 0} 金币 + ${SCROLLS[scroll].name}。`, "epic");
+    } else {
+      log(nextRun, `彩蛋：发现 ${tile.gold ?? 0} 金币。`, "epic");
+    }
+    tile.kind = "empty";
   } else if (tile.kind === "stairs") {
     log(nextRun, "发现向下的石阶。需要钥匙。", "good");
   }
@@ -773,7 +790,10 @@ export function castScroll(run: TurnRun, index: number): TurnRun {
   if (!scrollId || run.phase !== "explore") return run;
   const nextRun = clone(run);
   const scroll = SCROLLS[scrollId];
-  if (nextRun.player.mp < scroll.mp) return run;
+  if (nextRun.player.mp < scroll.mp) {
+    log(nextRun, `魔力不足，无法使用 ${scroll.name}。`, "bad");
+    return nextRun;
+  }
   nextRun.player.mp -= scroll.mp;
   nextRun.player.scrolls.splice(index, 1);
   const target = nextRun.selectedId ? nextRun.monsters[nextRun.selectedId] : null;
