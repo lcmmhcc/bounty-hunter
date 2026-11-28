@@ -317,7 +317,7 @@ export default function TurnGame() {
                       disabled={!tile.revealed && !revealable}
                     >
                       {!tile.revealed ? (
-                        <span className="turn-tile-hidden">{blocked ? "锁" : "?"}</span>
+                        <span className="turn-tile-hidden">{blocked ? (revealable ? "破" : "锁") : "?"}</span>
                       ) : monster?.alive ? (
                         <span className="turn-monster">
                           <Icon name={monster.glyph} size={26} />

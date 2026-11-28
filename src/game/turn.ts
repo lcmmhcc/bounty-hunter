@@ -205,9 +205,9 @@ export const BOSS_AFFIXES: { id: string; name: string; desc: string; hpPct?: num
 ];
 
 const BOSS_STATS: Record<DungeonId, { hp: number; atk: number; physRes: number; magicRes: number; atkType: DamageType; lore: string }> = {
-  abyss: { hp: 900, atk: 44, physRes: 30, magicRes: 30, atkType: "magic", lore: "深渊领主从王座上起身，裂隙在它身后睁开。" },
-  stone: { hp: 1100, atk: 46, physRes: 55, magicRes: 0, atkType: "physical", lore: "山岳之母抬手，整座洞窟开始呼吸。" },
-  pirate: { hp: 850, atk: 40, physRes: 20, magicRes: 20, atkType: "physical", lore: "血帆霸主把火药桶踢到你脚边，笑了。" },
+  abyss: { hp: 520, atk: 34, physRes: 25, magicRes: 20, atkType: "magic", lore: "深渊领主从王座上起身，裂隙在它身后睁开。" },
+  stone: { hp: 620, atk: 38, physRes: 45, magicRes: 0, atkType: "physical", lore: "山岳之母抬手，整座洞窟开始呼吸。" },
+  pirate: { hp: 500, atk: 35, physRes: 15, magicRes: 15, atkType: "physical", lore: "血帆霸主把火药桶踢到你脚边，笑了。" },
 };
 
 function next(run: TurnRun): number {
@@ -224,12 +224,12 @@ export function log(run: TurnRun, text: string, tone: TurnLog["tone"] = "info") 
 }
 
 function makeMonster(run: TurnRun, kind: MonsterKind, floor: number, index: number, hasKey = false): TurnMonster {
-  const scale = 1 + (floor - 1) * 0.11;
+  const scale = 1 + (floor - 1) * 0.07;
   const elite = kind === "elite";
   const eliteIndex = Math.floor(next(run) * ELITE_NAMES.length);
   const name = elite ? ELITE_NAMES[eliteIndex] : NORMAL_NAMES[(floor + index) % NORMAL_NAMES.length];
   const glyph = elite ? ELITE_GLYPHS[eliteIndex] : NORMAL_GLYPHS[(floor + index) % NORMAL_GLYPHS.length];
-  const hp = Math.round((elite ? 150 : 40 + (floor % 4) * 12) * scale);
+  const hp = Math.round((elite ? 110 : 40 + (floor % 4) * 12) * scale);
   return {
     id: `m-${floor}-${index}`,
     name: elite ? `${name}（精英）` : name,
@@ -237,12 +237,12 @@ function makeMonster(run: TurnRun, kind: MonsterKind, floor: number, index: numb
     kind,
     hp,
     maxHp: hp,
-    atk: Math.round((elite ? 24 : 12 + floor * 0.7) * scale),
+    atk: Math.round((elite ? 18 : 12 + floor * 0.7) * scale),
     physRes: elite ? 35 : (index % 3) * 15,
     magicRes: elite ? 15 : ((index + 1) % 3) * 15,
     interval: kind === "ranged" ? 2 : 0,
     nextTurn: 0,
-    counterRate: elite ? 1 : 0.8,
+    counterRate: elite ? 0.75 : 0.55,
     attackType: index % 4 === 1 ? "magic" : "physical",
     hasKey,
     stunned: 0,
@@ -298,6 +298,8 @@ function createEliteArena(run: TurnRun): void {
   run.eliteArena = true;
   run.tiles = [];
   run.monsters = {};
+  run.player.hp = Math.min(run.player.maxHp, run.player.hp + Math.round(run.player.maxHp * 0.25));
+  run.player.potions += 1;
   const elite = makeMonster(run, "elite", 10, 0, false);
   elite.active = true;
   elite.interval = 3;
@@ -314,6 +316,8 @@ function createBossArena(run: TurnRun): void {
   run.eliteArena = false;
   run.tiles = [];
   run.monsters = {};
+  run.player.hp = run.player.maxHp;
+  run.player.potions += 1;
   const shuffled = [...BOSS_AFFIXES];
   for (let i = shuffled.length - 1; i > 0; i -= 1) {
     const j = Math.floor(next(run) * (i + 1));
@@ -365,7 +369,7 @@ export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()
     player: {
       classId, name: "无名猎人", hp: klass.hp, maxHp: klass.hp, mp: klass.mp, maxMp: klass.mp,
       atk: klass.atk, mag: klass.mag, crit: klass.crit, physRes: klass.physRes, magicRes: klass.magicRes,
-      gold: 40, potions: 2, keys: 0, shield: 0, basicCount: 0, passiveUsed: false, scrolls: [], talents: [],
+      gold: 40, potions: 3, keys: 0, shield: 0, basicCount: 0, passiveUsed: false, scrolls: [], talents: [],
     },
     tiles: [],
     monsters: {},
@@ -413,8 +417,18 @@ function hasRevealedNeighbor(run: TurnRun, tile: TurnTile): boolean {
   return run.tiles.some((t) => t.revealed && Math.abs(t.x - tile.x) + Math.abs(t.y - tile.y) === 1);
 }
 
+function hasOpenFrontier(run: TurnRun): boolean {
+  return run.tiles.some((tile) =>
+    !tile.revealed && hasRevealedNeighbor(run, tile) && !isBlocked(run, tile.x, tile.y),
+  );
+}
+
 export function canReveal(run: TurnRun, tile: TurnTile): boolean {
-  return !tile.revealed && hasRevealedNeighbor(run, tile) && !isBlocked(run, tile.x, tile.y);
+  if (tile.revealed || !hasRevealedNeighbor(run, tile)) return false;
+  if (!isBlocked(run, tile.x, tile.y)) return true;
+  // 8-block can otherwise seal every frontier. Let the player force one
+  // blocked tile only when no unblocked frontier remains.
+  return !hasOpenFrontier(run);
 }
 
 function damagePlayer(run: TurnRun, raw: number, type: DamageType, source: string): boolean {
@@ -495,7 +509,8 @@ function killMonster(run: TurnRun, m: TurnMonster) {
       run.phase = "victory";
     } else {
       run.player.gold += 20 + run.floor * 2;
-      log(run, "完美击败：获得额外金币。", "epic");
+      run.player.hp = Math.min(run.player.maxHp, run.player.hp + Math.round(run.player.maxHp * 0.1));
+      log(run, "完美击败：获得额外金币，恢复少量生命。", "epic");
       if (run.floor === 10) log(run, "精英倒下，通往第 11 层的路打开了。", "good");
     }
   }
@@ -604,7 +619,7 @@ export function drinkPotion(run: TurnRun): TurnRun {
   if (run.player.potions <= 0 || run.phase !== "explore") return run;
   const nextRun = clone(run);
   nextRun.player.potions -= 1;
-  nextRun.player.hp = Math.min(nextRun.player.maxHp, nextRun.player.hp + Math.round(nextRun.player.maxHp * 0.4));
+  nextRun.player.hp = Math.min(nextRun.player.maxHp, nextRun.player.hp + Math.round(nextRun.player.maxHp * 0.45));
   log(nextRun, "饮用药剂，恢复生命。", "good");
   advanceTurn(nextRun);
   return nextRun;
@@ -623,12 +638,12 @@ export function descend(run: TurnRun): TurnRun {
   nextRun.turn = 0;
   nextRun.player.keys = 0;
   nextRun.player.shield = 0;
-  nextRun.player.hp = Math.min(nextRun.player.maxHp, nextRun.player.hp + Math.round(nextRun.player.maxHp * 0.18));
+  nextRun.player.hp = Math.min(nextRun.player.maxHp, nextRun.player.hp + Math.round(nextRun.player.maxHp * 0.28));
   nextRun.player.mp = Math.min(nextRun.player.maxMp, nextRun.player.mp + 6);
-  nextRun.player.maxHp += 4;
+  nextRun.player.maxHp += 6;
   nextRun.player.maxMp += 2;
-  nextRun.player.atk += 1;
-  nextRun.player.mag += 1;
+  nextRun.player.atk += 2;
+  nextRun.player.mag += 2;
   nextRun.player.passiveUsed = false;
   nextRun.monsters = {};
   nextRun.selectedId = null;
@@ -697,7 +712,7 @@ export function buyScroll(run: TurnRun): TurnRun {
 }
 
 export function chooseTalent(run: TurnRun, id: TalentId): TurnRun {
-  if (!run.pendingTalent || run.player.talents.includes(id)) return run;
+  if (!run.pendingTalent) return run;
   const nextRun = clone(run);
   nextRun.pendingTalent = false;
   nextRun.player.talents.push(id);

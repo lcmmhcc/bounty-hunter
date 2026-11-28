@@ -18,7 +18,7 @@
 
 | 模块 | 状态 |
 | --- | --- |
-| 可玩前端 | ✅ 新回合制原型：5×6 / 20 层 / 第 10 精英 / 第 20 Boss；本地 |
+| 可玩前端 | ✅ 新回合制原型：5×6 / 20 层 / 第 10 精英 / 第 20 Boss；本地完整一局模拟通过 |
 | 回合制引擎 | ✅ 本地版：4 邻接翻格、8 格封锁、普攻反击/技能不反击、物抗/魔抗 |
 | Move 合约 | 🚧 `run.move` 单层回放骨架已加；`equipment.move` 待实现 |
 | 每层 Move 回放 | 🚧 骨架编译通过、3 个单测通过；localnet 单层约 0.001 SUI |
@@ -65,6 +65,7 @@ cd move && sui move test
 | [SIGNING_UX.md](SIGNING_UX.md) | 21 笔交易的自动签名/session key 方案 |
 | [BENCHMARK.md](BENCHMARK.md) | 单层 Move 回放 gas 结果 |
 | [DEVNET_TEST.md](DEVNET_TEST.md) | Devnet 发布、faucet、20 层 CLI 回放记录 |
+| [SIMULATION.md](SIMULATION.md) | 本地 20 层完整一局模拟结果 |
 
 ---
 
