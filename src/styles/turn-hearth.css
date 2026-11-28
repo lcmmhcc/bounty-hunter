@@ -1178,3 +1178,89 @@
   .turn-monster em { font-size: 7px; padding: 1px 2px; }
   .turn-hp-gem { width: 16px; height: 16px; font-size: 7px; bottom: 15px; right: 1px; }
 }
+
+/* Layered procedural monster portrait (no external art assets). */
+.monster-art {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 38%, rgba(255, 220, 160, 0.14), transparent 52%),
+    radial-gradient(circle at 50% 70%, rgba(0, 0, 0, 0.55), transparent 68%);
+}
+.monster-art::before {
+  content: "";
+  position: absolute;
+  inset: 7%;
+  border: 1px solid rgba(232, 182, 92, 0.25);
+  border-radius: 50%;
+  box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.55);
+}
+.monster-art > svg {
+  position: relative;
+  z-index: 4;
+  color: #ffe3b4;
+  filter: drop-shadow(0 1px 1px #000) drop-shadow(0 0 5px rgba(255, 180, 80, 0.35));
+}
+.monster-body {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  top: 50%;
+  width: 54%;
+  height: 58%;
+  transform: translate(-50%, -42%);
+  border: 2px solid rgba(255, 220, 160, 0.32);
+  border-radius: 48% 48% 42% 42%;
+  background:
+    radial-gradient(circle at 38% 28%, rgba(255, 240, 200, 0.35), transparent 26%),
+    radial-gradient(circle at 50% 70%, #4d1712, #210b08 72%);
+  box-shadow: inset 0 0 9px rgba(0, 0, 0, 0.7), 0 0 10px rgba(0, 0, 0, 0.4);
+}
+.monster-horn {
+  position: absolute;
+  z-index: 3;
+  top: 15%;
+  width: 14px;
+  height: 26px;
+  background: linear-gradient(180deg, #e9c47e, #7a4b20);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  filter: drop-shadow(0 1px 2px #000);
+}
+.monster-horn.is-left { left: 18%; transform: rotate(-24deg); }
+.monster-horn.is-right { right: 18%; transform: rotate(24deg); }
+.monster-eye {
+  position: absolute;
+  z-index: 5;
+  top: 46%;
+  width: 5px;
+  height: 4px;
+  border-radius: 50%;
+  background: #ffcf72;
+  box-shadow: 0 0 6px #ff7a2a, 0 0 12px rgba(255, 120, 40, 0.7);
+}
+.monster-eye.is-left { left: 36%; }
+.monster-eye.is-right { right: 36%; }
+
+.monster-art[data-glyph="slime"] .monster-body { background: radial-gradient(circle at 38% 28%, #b8ffbe, #2f7d3f 40%, #123418 74%); }
+.monster-art[data-glyph="bat"] .monster-body { background: radial-gradient(circle at 38% 28%, #d8b4ff, #5c2d86 42%, #1d0d31 75%); }
+.monster-art[data-glyph="wolf"] .monster-body { background: radial-gradient(circle at 38% 28%, #d8cbb8, #5e4a34 42%, #20150d 75%); }
+.monster-art[data-glyph="spider"] .monster-body { background: radial-gradient(circle at 38% 28%, #d6b6ff, #4b246b 42%, #180b25 75%); }
+.monster-art[data-glyph="ghost"] .monster-body { background: radial-gradient(circle at 38% 28%, #bdfbff, #2f7d8c 42%, #0d2830 75%); }
+.monster-art[data-glyph="golem"] .monster-body { background: radial-gradient(circle at 38% 28%, #e1c08d, #725333 42%, #24160d 75%); }
+.monster-art[data-glyph="flame"] .monster-body { background: radial-gradient(circle at 38% 28%, #ffe08a, #c74d1a 42%, #3d1208 75%); }
+.monster-art[data-glyph="skull"] .monster-body { background: radial-gradient(circle at 38% 28%, #fff1cf, #a58a68 42%, #2b1c12 75%); }
+.monster-art[data-glyph="claw"] .monster-body { background: radial-gradient(circle at 38% 28%, #ffb19b, #8b3021 42%, #2a0d08 75%); }
+.monster-art[data-glyph="eye"] .monster-body { background: radial-gradient(circle at 38% 28%, #e5c8ff, #58318b 42%, #1b0d2c 75%); }
+.monster-art[data-kind="elite"] .monster-horn { background: linear-gradient(180deg, #e7c9ff, #6c3b9b); }
+.monster-art[data-kind="boss"] .monster-horn { width: 16px; height: 32px; background: linear-gradient(180deg, #ffe0a0, #a34526); }
+.monster-art[data-kind="boss"] .monster-eye { background: #ff5b38; box-shadow: 0 0 8px #ff2d12, 0 0 16px rgba(255, 40, 20, 0.8); }
+
+.turn-tile.is-hit .monster-art { animation: monsterHit 0.38s ease-out; }
+.turn-tile.is-hit .monster-body { filter: brightness(2.2); }
+.turn-tile:hover .monster-art { transform: scale(1.04); transition: transform 120ms ease; }

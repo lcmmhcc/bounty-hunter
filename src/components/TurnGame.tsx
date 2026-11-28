@@ -5,7 +5,7 @@ import { Transaction } from "@mysten/sui/transactions";
 import { ORIGINAL_PACKAGE_ID, PACKAGE_ID } from "../constants";
 import { beginGoogleLogin, getZkLoginAddress, getZkLoginKeypair, zkLoginConfigured } from "../auth/zklogin";
 import { enokiSigner, grpcClient, startRunTransaction } from "../sui/grpc";
-import type { ClassId } from "../game/types";
+import type { ClassId, Glyph } from "../game/types";
 import {
   BOSS_AFFIXES, BOSS_VARIANTS, CLASSES, DUNGEONS, SCROLLS, TALENTS, TEMP_GEAR, basicAttack, buyShopItem, canReveal, castScroll,
   shopStock, castSkill, chooseTalent, currentMonster, descend, drinkPotion, floorName,
@@ -18,6 +18,19 @@ import "../styles/turn.css";
 import "../styles/turn-hearth.css";
 
 type CombatFx = { id: number; kind: string; targets: string[]; amounts: Record<string, number> };
+
+function MonsterArt({ glyph, kind }: { glyph: Glyph; kind: string }) {
+  return (
+    <span className="monster-art" data-glyph={glyph} data-kind={kind}>
+      <span className="monster-horn is-left" />
+      <span className="monster-horn is-right" />
+      <span className="monster-body" />
+      <span className="monster-eye is-left" />
+      <span className="monster-eye is-right" />
+      <Icon name={glyph} size={26} />
+    </span>
+  );
+}
 
 export default function TurnGame() {
   const [screen, setScreen] = useState<"title" | "run">("title");
@@ -497,6 +510,10 @@ export default function TurnGame() {
 
   const tileAction = (tile: { revealed: boolean; monsterId?: string; index: number }) => {
     if (!tile.revealed) {
+      if (armedSkill !== null && selectedSkills[armedSkill].kind === "aoe") {
+        resolveSkill(armedSkill);
+        return;
+      }
       if (canReveal(run, run.tiles[tile.index])) act(revealTile(run, tile.index));
       return;
     }
@@ -661,7 +678,7 @@ export default function TurnGame() {
                         </span>
                       ) : monster && (monster.alive || fx?.targets.includes(monster.id)) ? (
                         <span className={`turn-monster ${monster.kind}`} data-monster-kind={monster.kind}>
-                          <span className="turn-monster-portrait"><Icon name={monster.glyph} size={42} /></span>
+                          <span className="turn-monster-portrait"><MonsterArt glyph={monster.glyph} kind={monster.kind} /></span>
                           <i className="turn-monster-hp"><span style={{ width: `${(monster.hp / monster.maxHp) * 100}%` }} /></i>
                           <em>{monster.name.replace("（精英）", "")}</em>
                           <b className="turn-hp-gem">{monster.hp}</b>
