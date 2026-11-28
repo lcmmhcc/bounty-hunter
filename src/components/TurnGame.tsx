@@ -29,6 +29,8 @@ export default function TurnGame() {
   const [chainMsg, setChainMsg] = useState("");
   const [zkAddress, setZkAddress] = useState<string | null>(null);
   const [zkMsg, setZkMsg] = useState("");
+  const [chainStarting, setChainStarting] = useState(false);
+  const [chainStartMsg, setChainStartMsg] = useState("");
   const { mutate: signAndExecute, isPending: chainPending } = useSignAndExecuteTransactionBlock();
   const suiClient = useSuiClient();
   const { data: ownedBadges } = useSuiClientQuery(
@@ -81,6 +83,52 @@ export default function TurnGame() {
   const begin = () => {
     setRun(startRun(classId, dungeon, Date.now(), forgeBonus()));
     setScreen("run");
+  };
+
+  const startOnChain = async () => {
+    if (!account && !zkAddress) { setChainStartMsg("先连接钱包或 zkLogin"); return; }
+    setChainStarting(true);
+    setChainStartMsg("正在请求 Sui Random seed…");
+    const dungeonIndex = dungeon === "abyss" ? 0 : dungeon === "stone" ? 1 : 2;
+    const tx = new TransactionBlock();
+    tx.moveCall({
+      target: `${PACKAGE_ID}::run::start_run`,
+      arguments: [tx.pure(dungeonIndex), tx.object("0x8")],
+    });
+    const applySeed = async (result: { objectChanges?: { type: string; objectType?: string; objectId?: string }[] | null }) => {
+      const created = result.objectChanges?.find((change) => change.type === "created" && change.objectType?.endsWith("::run::Run"));
+      if (!created?.objectId) throw new Error("start_run 未返回 Run");
+      const object = await suiClient.getObject({ id: created.objectId, options: { showContent: true } });
+      const fields = (object.data?.content as { fields?: { seed?: string | number } } | undefined)?.fields;
+      const seed = Number(fields?.seed ?? Date.now());
+      setRun(startRun(classId, dungeon, seed, forgeBonus()));
+      setScreen("run");
+      setChainStartMsg(`链上开局成功 · Run ${created.objectId.slice(0, 8)}…`);
+    };
+    try {
+      if (zkAddress && !account) {
+        const keypair = await getZkLoginKeypair();
+        if (!keypair) throw new Error("zkLogin keypair 不可用");
+        const result = await suiClient.signAndExecuteTransactionBlock({ signer: keypair, transactionBlock: tx, options: { showObjectChanges: true } });
+        await applySeed(result);
+      } else {
+        await new Promise<void>((resolve, reject) => {
+          signAndExecute(
+            { transactionBlock: tx, options: { showObjectChanges: true } },
+            {
+              onSuccess: (result) => {
+                applySeed(result).then(resolve).catch(reject);
+              },
+              onError: reject,
+            },
+          );
+        });
+      }
+    } catch (error) {
+      setChainStartMsg(`链上开局失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setChainStarting(false);
+    }
   };
 
   const saveMeta = (points: number, items: string[]) => {
@@ -199,6 +247,12 @@ export default function TurnGame() {
           <button type="button" className="turn-start" onClick={begin}>
             开始下潜 <span>DESCEND</span>
           </button>
+          <div className="turn-chain-start">
+            <button type="button" onClick={() => { void startOnChain(); }} disabled={chainStarting}>
+              {chainStarting ? "链上开局中…" : "链上开局 · Sui Random seed"}
+            </button>
+            {chainStartMsg && <span>{chainStartMsg}</span>}
+          </div>
           <p className="turn-footnote">本地回合制原型 · 链上回放与 zkLogin 随后接入</p>
         </div>
         {forgeOpen && (

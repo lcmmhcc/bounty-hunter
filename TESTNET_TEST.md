@@ -27,6 +27,7 @@ Enoki 的 zkLogin 通常面向 Testnet/Mainnet，因此把前端和合约切到 
 - 默认网络：Testnet；
 - 默认 `PACKAGE_ID`：上面的 Testnet 包；
 - 已接钱包连接、Badge 查询、`equipment::forge` 交易入口；
+- 标题页新增“链上开局 · Sui Random seed”：签名 `run::start_run`，读回链上 seed 后用同一 seed 启动本地局；
 - Enoki zkLogin 仍需用户提供 Public API Key、Google Client ID、Redirect URI。
 
 ## zkLogin 代码
