@@ -53,6 +53,17 @@
 - gRPC 交易可执行；
 - 浏览器内 21 笔交易成功（1 次 start + 20 次 floor）。
 
+## Production 验证
+
+Vercel Production 已配置：
+
+- `VITE_ENOKI_API_KEY`
+- `VITE_GOOGLE_CLIENT_ID`
+- `VITE_ZKLOGIN_REDIRECT_URI=https://bounty-hunter-lcmmhccs-projects.vercel.app/auth`
+
+生产站已显示 `Google zkLogin`，登录后显示 zkLogin 地址；
+点击“链上开局 · Sui Random seed”成功创建 Testnet Run，并显示“链上本层”按钮。
+
 ## 限制
 
 - 每层提交的是 `bench_complete_floor`，不是本地真实 actions；
