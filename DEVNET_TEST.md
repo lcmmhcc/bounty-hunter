@@ -74,3 +74,23 @@ PKG=0x5e6c77fd1360a6b40eb4e00877bc8331b0c7beee9c897c2f5d5492ca5690f025
   --package "$PKG" --module run --function start_run \
   --args 0 0x8 --gas-budget 100000000
 ```
+
+## 徽章与锻造实测
+
+为了测试 `equipment::forge`，在 Devnet 创建了 Season 和 Hunter，并用 oracle 私钥签了两份 `SettlementReceipt`：
+
+- Season：`0x7acc5f80fd5d5d86858d5d9d047c6c7a55e9b867aff8631b2f11754659ccb040`
+- Hunter：`0x035b7463d9e3260efaa71b73c95b5da14c315ddb164c0a746ed2a6747d1d2651`
+- 第一次结算：`APk3FfAxLChrJPK5xXbFT5vUxoyzPMJBrRYgrVA3EMCY`
+- 第二次结算：`GvqxhZkDm4X6j3bM8NcAg3zY2SBXxuxr5XLqGwa4yT3X`
+- 徽章 1：`0x8f98db5c4e8e9bfbc8974aa43afaf012ad32bf57f858be6ea4e90e9a8da46374`
+- 徽章 2：`0x20f4731a73b9050a7172a40022dd5e054ba7d4e04e91f524651b50be566c7ed4`
+
+两枚 Boss 徽章 = 6 点，调用 v2：
+
+- 交易：`CRPQRQYHJidcodQtK1FAYXq1HVnVP4TRgNbC5q1SA7UX`
+- 结果：徽章被烧毁，mint 绑定装备
+- Equipment：`0xb18e5a57fd25a49c42ff124e96562e19886bbfdc03a63b63b9bb74978578f039`
+- `sui client objects` 已确认只剩 `Equipment`，Badge 已消失。
+
+这证明 `equipment::forge` 的 6 点、烧徽章、mint soulbound 装备在真实 Devnet 上跑通。

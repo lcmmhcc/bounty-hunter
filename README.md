@@ -22,7 +22,7 @@
 | 回合制引擎 | ✅ 本地版：4 邻接翻格、8 格封锁、普攻反击/技能不反击、物抗/魔抗 |
 | Move 合约 | 🚧 `run.move` 单层回放骨架已加；`equipment.move` 待实现 |
 | 每层 Move 回放 | 🚧 骨架编译通过、3 个单测通过；localnet 单层约 0.001 SUI |
-| 测试网部署 | ✅ Move 包已发布 Devnet；前端已接 Devnet 钱包读取/链上 forge（需徽章） |
+| 测试网部署 | ✅ Devnet v2：徽章结算 → 6 点 forge 实测成功；前端已接钱包读取/forge |
 
 ---
 

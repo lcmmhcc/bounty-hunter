@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ConnectButton, useCurrentAccount, useSignAndExecuteTransactionBlock, useSuiClientQuery } from "@mysten/dapp-kit";
 import { TransactionBlock } from "@mysten/sui.js/transactions";
-import { PACKAGE_ID } from "../constants";
+import { ORIGINAL_PACKAGE_ID, PACKAGE_ID } from "../constants";
 import type { ClassId } from "../game/types";
 import {
   CLASSES, DUNGEONS, SCROLLS, TALENTS, basicAttack, canReveal, castScroll,
@@ -30,7 +30,7 @@ export default function TurnGame() {
     "getOwnedObjects",
     {
       owner: account?.address ?? "",
-      filter: { StructType: `${PACKAGE_ID}::badge::Badge` },
+      filter: { StructType: `${ORIGINAL_PACKAGE_ID}::badge::Badge` },
       options: { showContent: true },
     },
     { enabled: Boolean(account?.address) },
