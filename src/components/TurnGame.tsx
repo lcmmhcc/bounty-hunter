@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { ConnectButton, useCurrentAccount, useSignAndExecuteTransactionBlock, useSuiClientQuery } from "@mysten/dapp-kit";
+import { ConnectButton, useCurrentAccount, useSignAndExecuteTransactionBlock, useSuiClient, useSuiClientQuery } from "@mysten/dapp-kit";
 import { TransactionBlock } from "@mysten/sui.js/transactions";
 import { ORIGINAL_PACKAGE_ID, PACKAGE_ID } from "../constants";
-import { beginGoogleLogin, getZkLoginAddress, zkLoginConfigured } from "../auth/zklogin";
+import { beginGoogleLogin, getZkLoginAddress, getZkLoginKeypair, zkLoginConfigured } from "../auth/zklogin";
 import type { ClassId } from "../game/types";
 import {
   BOSS_AFFIXES, CLASSES, DUNGEONS, SCROLLS, TALENTS, basicAttack, canReveal, castScroll,
@@ -29,6 +29,7 @@ export default function TurnGame() {
   const [zkAddress, setZkAddress] = useState<string | null>(null);
   const [zkMsg, setZkMsg] = useState("");
   const { mutate: signAndExecute, isPending: chainPending } = useSignAndExecuteTransactionBlock();
+  const suiClient = useSuiClient();
   const { data: ownedBadges } = useSuiClientQuery(
     "getOwnedObjects",
     {
@@ -70,8 +71,8 @@ export default function TurnGame() {
     window.localStorage.setItem("abyss:forged", JSON.stringify(items));
   };
 
-  const forgeOnChain = (slot: number, item: number) => {
-    if (!account) { setChainMsg("先连接钱包"); return; }
+  const forgeOnChain = async (slot: number, item: number) => {
+    if (!account && !zkAddress) { setChainMsg("先连接钱包或 zkLogin"); return; }
     let points = 0;
     const chosen: string[] = [];
     for (const badge of badgeObjects) {
@@ -91,6 +92,18 @@ export default function TurnGame() {
         tx.object("0x6"),
       ],
     });
+    if (zkAddress && !account) {
+      try {
+        const keypair = await getZkLoginKeypair();
+        if (!keypair) { setChainMsg("zkLogin keypair 不可用"); return; }
+        setChainMsg("zkLogin 签名中…");
+        const result = await suiClient.signAndExecuteTransactionBlock({ signer: keypair, transactionBlock: tx });
+        setChainMsg(`zkLogin 锻造成功：${result.digest.slice(0, 12)}…`);
+      } catch (error) {
+        setChainMsg(`zkLogin 锻造失败：${error instanceof Error ? error.message : String(error)}`);
+      }
+      return;
+    }
     signAndExecute(
       { transactionBlock: tx },
       {
@@ -201,11 +214,12 @@ export default function TurnGame() {
                   <ConnectButton />
                   <b>徽章点 {chainPoints}</b>
                   <span>{badgeObjects.length} 个徽章</span>
+                  {zkAddress && <span>zkLogin {zkAddress.slice(0, 6)}…{zkAddress.slice(-4)}</span>}
                 </div>
                 <div className="turn-chain-actions">
-                  <button type="button" disabled={chainPending || chainPoints < 6} onClick={() => forgeOnChain(0, 0)}>链上锻造 · 灰烬之刃</button>
-                  <button type="button" disabled={chainPending || chainPoints < 6} onClick={() => forgeOnChain(1, 0)}>链上锻造 · 铁誓</button>
-                  <button type="button" disabled={chainPending || chainPoints < 6} onClick={() => forgeOnChain(2, 0)}>链上锻造 · 猎手印记</button>
+                  <button type="button" disabled={chainPending || chainPoints < 6} onClick={() => { void forgeOnChain(0, 0); }}>链上锻造 · 灰烬之刃</button>
+                  <button type="button" disabled={chainPending || chainPoints < 6} onClick={() => { void forgeOnChain(1, 0); }}>链上锻造 · 铁誓</button>
+                  <button type="button" disabled={chainPending || chainPoints < 6} onClick={() => { void forgeOnChain(2, 0); }}>链上锻造 · 猎手印记</button>
                 </div>
                 {chainMsg && <div className="turn-chain-msg">{chainMsg}</div>}
               </div>

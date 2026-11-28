@@ -29,8 +29,25 @@ Enoki 的 zkLogin 通常面向 Testnet/Mainnet，因此把前端和合约切到 
 - 已接钱包连接、Badge 查询、`equipment::forge` 交易入口；
 - Enoki zkLogin 仍需用户提供 Public API Key、Google Client ID、Redirect URI。
 
+## zkLogin 代码
+
+已加：
+
+- `src/auth/zklogin.ts`：EnokiFlow 封装；
+- `/auth` 回调路由（Vercel rewrite 已配置）；
+- 标题页 `Google zkLogin` 按钮（未配置时显示“zkLogin 未配置”）；
+- zkLogin keypair 签名路径（链上 forge 优先使用 zkLogin 地址）。
+
+需要 Vercel 环境变量：
+
+```text
+VITE_ENOKI_API_KEY
+VITE_GOOGLE_CLIENT_ID
+VITE_ZKLOGIN_REDIRECT_URI=https://bounty-hunter-lcmmhccs-projects.vercel.app/auth
+```
+
 ## 未完成
 
-- zkLogin 端到端登录/自动签名；
+- zkLogin 端到端登录/自动签名（等 Enoki/Google 公开凭证）；
 - 完整 Move 20 层回放；
 - 浏览器钱包完整一局 21 笔交易。
