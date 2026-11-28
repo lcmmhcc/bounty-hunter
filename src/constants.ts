@@ -1,11 +1,11 @@
-export const ORIGINAL_PACKAGE_ID =
-  import.meta.env.VITE_ORIGINAL_PACKAGE_ID ??
-  "0x5e6c77fd1360a6b40eb4e00877bc8331b0c7beee9c897c2f5d5492ca5690f025";
-
 export const PACKAGE_ID =
   import.meta.env.VITE_PACKAGE_ID ??
-  "0x5f98353783ec3a1c8072fd3b1ef5ed1a258df3849ed33a14b96a65a5d25e73e8";
+  "0x7693729a8ed59015b37d9559ce472b58b6d8eb34e69336e4f03bf725d7834450";
+
+// The testnet package has no upgrade yet; badges and equipment share this type origin.
+export const ORIGINAL_PACKAGE_ID =
+  import.meta.env.VITE_ORIGINAL_PACKAGE_ID ?? PACKAGE_ID;
 
 export const SEASON_OBJECT_ID = import.meta.env.VITE_SEASON_OBJECT_ID ?? "";
 export const API_URL = import.meta.env.VITE_API_URL ?? "";
-export const DEVNET = "devnet";
+export const DEVNET = "testnet";
