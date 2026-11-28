@@ -1346,3 +1346,16 @@
   opacity: 0.4;
   cursor: wait;
 }
+
+.turn-sync-btn {
+  border-color: rgba(111, 178, 166, 0.34) !important;
+  color: var(--turn-teal) !important;
+}
+
+.turn-sync-msg {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #8f9fbd;
+}

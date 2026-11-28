@@ -31,6 +31,8 @@ export default function TurnGame() {
   const [zkMsg, setZkMsg] = useState("");
   const [chainStarting, setChainStarting] = useState(false);
   const [chainStartMsg, setChainStartMsg] = useState("");
+  const [chainRunId, setChainRunId] = useState<string | null>(null);
+  const [chainSyncMsg, setChainSyncMsg] = useState("");
   const { mutate: signAndExecute, isPending: chainPending } = useSignAndExecuteTransactionBlock();
   const suiClient = useSuiClient();
   const { data: ownedBadges } = useSuiClientQuery(
@@ -102,6 +104,7 @@ export default function TurnGame() {
       const fields = (object.data?.content as { fields?: { seed?: string | number } } | undefined)?.fields;
       const seed = Number(fields?.seed ?? Date.now());
       setRun(startRun(classId, dungeon, seed, forgeBonus()));
+      setChainRunId(created.objectId);
       setScreen("run");
       setChainStartMsg(`链上开局成功 · Run ${created.objectId.slice(0, 8)}…`);
     };
@@ -311,6 +314,33 @@ export default function TurnGame() {
     );
   }
 
+  const syncFloor = async () => {
+    if (!chainRunId || (!account && !zkAddress)) return;
+    setChainSyncMsg("正在提交本层…");
+    const tx = new TransactionBlock();
+    tx.moveCall({
+      target: `${PACKAGE_ID}::run::bench_complete_floor`,
+      arguments: [tx.object(chainRunId), tx.object("0x8")],
+    });
+    try {
+      if (zkAddress && !account) {
+        const keypair = await getZkLoginKeypair();
+        if (!keypair) throw new Error("zkLogin keypair 不可用");
+        const result = await suiClient.signAndExecuteTransactionBlock({ signer: keypair, transactionBlock: tx });
+        setChainSyncMsg(`链上本层成功：${result.digest.slice(0, 12)}…`);
+      } else {
+        await new Promise<void>((resolve, reject) => {
+          signAndExecute({ transactionBlock: tx }, {
+            onSuccess: (result) => { setChainSyncMsg(`链上本层成功：${result.digest.slice(0, 12)}…`); resolve(); },
+            onError: reject,
+          });
+        });
+      }
+    } catch (error) {
+      setChainSyncMsg(`链上本层失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
   const klass = CLASSES[run.player.classId];
   const target = currentMonster(run);
   const stairs = run.tiles.find((t) => t.kind === "stairs" && t.revealed);
@@ -338,8 +368,14 @@ export default function TurnGame() {
           <em>{DUNGEONS[run.dungeon].name}</em>
         </div>
         <div className="turn-hud-right">
+          {chainSyncMsg && <span className="turn-sync-msg">{chainSyncMsg}</span>}
           <span>回合 {run.turn}</span>
           <span>{run.bossArena ? "目标 Boss" : `剩余敌人 ${aliveCount}`}</span>
+          {chainRunId && (
+            <button type="button" className="turn-sync-btn" onClick={() => { void syncFloor(); }} title="链上演练：提交 bench_complete_floor">
+              链上本层
+            </button>
+          )}
           <button type="button" onClick={newRun}>退出</button>
         </div>
       </header>
