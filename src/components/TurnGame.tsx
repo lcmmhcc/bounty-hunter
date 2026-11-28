@@ -417,7 +417,10 @@ export default function TurnGame() {
 
   const basicAttackTarget = (id?: string) => {
     const target = id ? run.monsters[id] : currentMonster(run);
-    if (!target?.alive || run.phase !== "explore") return;
+    if (!target?.alive || run.phase !== "explore") {
+      if (run.phase === "explore") setCombatMsg("点击一个怪物进行普通攻击");
+      return;
+    }
     const before = target.hp;
     const next = basicAttack({ ...run, selectedId: target.id });
     if (next === run) return;
