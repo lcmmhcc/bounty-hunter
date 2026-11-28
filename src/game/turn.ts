@@ -251,6 +251,13 @@ const BOSS_STATS: Record<DungeonId, { hp: number; atk: number; physRes: number; 
   pirate: { hp: 500, atk: 35, physRes: 15, magicRes: 15, atkType: "physical", lore: "血帆霸主把火药桶踢到你脚边，笑了。" },
 };
 
+function floorSeed(seed: number, floor: number): number {
+  let h = (seed ^ Math.imul(floor, 0x9e3779b1)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
 function next(run: TurnRun): number {
   run.rng = (Math.imul(run.rng, 1664525) + 1013904223) >>> 0;
   return run.rng / 4294967296;
@@ -413,7 +420,7 @@ export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()
   const klass = CLASSES[classId];
   const run: TurnRun = {
     seed,
-    rng: seed >>> 0,
+    rng: floorSeed(seed, 1),
     floor: 1,
     turn: 0,
     dungeon,
@@ -759,6 +766,7 @@ export function descend(run: TurnRun): TurnRun {
   nextRun.player.mag += 2;
   nextRun.player.passiveUsed = false;
   nextRun.shopBought = [];
+  nextRun.rng = floorSeed(nextRun.seed, nextRun.floor);
   nextRun.monsters = {};
   nextRun.selectedId = null;
   nextRun.eliteArena = false;
