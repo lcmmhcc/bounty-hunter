@@ -470,7 +470,8 @@ export function isBlocked(run: TurnRun, x: number, y: number): boolean {
   return Object.values(run.monsters).some((m) => {
     if (!m.alive) return false;
     const tile = run.tiles.find((t) => t.monsterId === m.id);
-    if (!tile) return false;
+    // Fog of war: only a revealed living monster seals adjacent tiles.
+    if (!tile || !tile.revealed) return false;
     return Math.max(Math.abs(tile.x - x), Math.abs(tile.y - y)) === 1;
   });
 }

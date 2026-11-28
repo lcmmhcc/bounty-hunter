@@ -8,7 +8,7 @@
 {
   "phase": "victory",
   "floor": 20,
-  "steps": 759,
+  "steps": 745,
   "hp": 187,
   "maxHp": 274,
   "talents": ["vitality", "vitality", "vitality", "power", "power", "power"]

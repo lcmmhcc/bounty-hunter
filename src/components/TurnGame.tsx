@@ -717,7 +717,7 @@ export default function TurnGame() {
                   );
                 })}
               </div>
-              <div className="turn-legend">4 邻接翻格 · 活怪封锁 8 格 · 点击已翻开怪物选中</div>
+              <div className="turn-legend">4 邻接翻格 · 已翻开活怪封锁 8 格 · 点击已翻开怪物选中</div>
             </div>
           )}
         </section>
