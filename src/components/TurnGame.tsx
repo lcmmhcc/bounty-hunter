@@ -9,13 +9,15 @@ import type { ClassId } from "../game/types";
 import {
   BOSS_AFFIXES, BOSS_VARIANTS, CLASSES, DUNGEONS, SCROLLS, TALENTS, TEMP_GEAR, basicAttack, buyShopItem, canReveal, castScroll,
   shopStock, castSkill, chooseTalent, currentMonster, descend, drinkPotion, floorName,
-  isBlocked, revealTile, selectMonster, startRun,
+  isBlocked, revealTile, startRun,
   type DungeonId, type EquipmentBonus, type TurnRun,
 } from "../game/turn";
 import { HunterPortrait, Icon } from "./Icons";
 import { Bar } from "./ui";
 import "../styles/turn.css";
 import "../styles/turn-hearth.css";
+
+type CombatFx = { id: number; kind: string; targets: string[]; amounts: Record<string, number> };
 
 export default function TurnGame() {
   const [screen, setScreen] = useState<"title" | "run">("title");
@@ -36,6 +38,10 @@ export default function TurnGame() {
   const [chainStartMsg, setChainStartMsg] = useState("");
   const [chainRunId, setChainRunId] = useState<string | null>(null);
   const [chainSyncMsg, setChainSyncMsg] = useState("");
+  const [armedSkill, setArmedSkill] = useState<number | null>(null);
+  const [combatMsg, setCombatMsg] = useState("");
+  const [fx, setFx] = useState<CombatFx | null>(null);
+  const [playerFx, setPlayerFx] = useState<string | null>(null);
   const { mutate: signAndExecute, isPending: chainPending } = useSignAndExecuteTransactionBlock();
   const suiClient = useSuiClient();
   const { data: ownedBadges } = useSuiClientQuery(
@@ -59,6 +65,16 @@ export default function TurnGame() {
     },
     { enabled: Boolean(account?.address) },
   );
+  useEffect(() => {
+    if (!fx) return;
+    const timer = window.setTimeout(() => setFx(null), 760);
+    return () => window.clearTimeout(timer);
+  }, [fx]);
+  useEffect(() => {
+    if (!playerFx) return;
+    const timer = window.setTimeout(() => setPlayerFx(null), 700);
+    return () => window.clearTimeout(timer);
+  }, [playerFx]);
   const badgeObjects = (ownedBadges?.data ?? []).map((entry) => ({
     id: entry.data?.objectId ?? "",
     kind: Number((entry.data?.content as { fields?: { kind?: string | number } } | undefined)?.fields?.kind ?? 0),
@@ -388,10 +404,119 @@ export default function TurnGame() {
     ? arenaClear && run.phase === "explore"
     : Boolean(stairs && run.player.keys > 0 && run.phase === "explore" && !run.bossArena);
   const selectedSkills = klass.skills;
+  const armed = armedSkill !== null ? selectedSkills[armedSkill] : null;
 
-  const act = (next: TurnRun) => setRun({ ...next, log: [...next.log] });
+  const showFx = (kind: string, targets: string[], amounts: Record<string, number>) => {
+    setFx({ id: Date.now(), kind, targets, amounts });
+  };
+
+  const act = (next: TurnRun) => {
+    if (next.player.hp < run.player.hp) setPlayerFx("hit");
+    setRun({ ...next, log: [...next.log] });
+  };
+
+  const basicAttackTarget = (id?: string) => {
+    const target = id ? run.monsters[id] : currentMonster(run);
+    if (!target?.alive || run.phase !== "explore") return;
+    const before = target.hp;
+    const next = basicAttack({ ...run, selectedId: target.id });
+    if (next === run) return;
+    act(next);
+    const dmg = Math.max(0, before - (next.monsters[target.id]?.hp ?? 0));
+    showFx("slash", [target.id], { [target.id]: dmg });
+    setArmedSkill(null);
+    setCombatMsg("");
+  };
+
+  const skillFx = (id: string): string => ({
+    cleave: "slash", shieldbash: "impact", pierce: "arrow", rain: "arrow",
+    immolate: "fire", frost: "frost",
+  }[id] ?? "impact");
+
+  const resolveSkill = (index: number, monsterId?: string) => {
+    const skill = selectedSkills[index];
+    if (!skill || run.phase !== "explore" || run.player.mp < skill.mp) return;
+    const target = monsterId ? run.monsters[monsterId] : currentMonster(run);
+    if ((skill.kind === "damage" || skill.kind === "control") && !target?.alive) {
+      setCombatMsg("先点击一个怪物，再释放技能");
+      return;
+    }
+    const chosen = target?.alive ? target.id : Object.values(run.monsters).find((m) => m.alive)?.id ?? null;
+    const before: Record<string, number> = {};
+    for (const m of Object.values(run.monsters)) before[m.id] = m.hp;
+    const next = castSkill({ ...run, selectedId: chosen }, index);
+    if (next === run) return;
+    act(next);
+    setArmedSkill(null);
+    if (skill.kind === "heal") { setPlayerFx("heal"); return; }
+    if (skill.kind === "shield") { setPlayerFx("shield"); return; }
+    const amounts: Record<string, number> = {};
+    const targets: string[] = [];
+    for (const m of Object.values(next.monsters)) {
+      const dmg = (before[m.id] ?? m.hp) - m.hp;
+      if (dmg > 0) { targets.push(m.id); amounts[m.id] = dmg; }
+    }
+    showFx(skillFx(skill.id), targets, amounts);
+    setCombatMsg("");
+  };
+
+  const resolveScroll = (index: number) => {
+    const scrollId = run.player.scrolls[index];
+    if (!scrollId || run.phase !== "explore") return;
+    const scroll = SCROLLS[scrollId];
+    if (run.player.mp < scroll.mp) return;
+    const target = currentMonster(run)?.alive
+      ? currentMonster(run)
+      : Object.values(run.monsters).find((m) => m.alive) ?? null;
+    if (scroll.kind === "damage" && !target) {
+      setCombatMsg("先点击一个怪物，再使用卷轴");
+      return;
+    }
+    const before = target?.hp ?? 0;
+    const next = castScroll({ ...run, selectedId: target?.id ?? run.selectedId }, index);
+    if (next === run) return;
+    act(next);
+    if (scroll.kind === "heal") { setPlayerFx("heal"); return; }
+    if (scroll.kind === "shield") { setPlayerFx("shield"); return; }
+    const after = target ? next.monsters[target.id]?.hp ?? 0 : 0;
+    const dmg = Math.max(0, before - after);
+    showFx(scroll.id === "fire" ? "fire" : scroll.id === "frost" ? "frost" : "impact", target ? [target.id] : [], target ? { [target.id]: dmg } : {});
+    setCombatMsg("");
+  };
+
+  const monsterClick = (id: string) => {
+    if (armedSkill !== null) {
+      resolveSkill(armedSkill, id);
+    } else {
+      basicAttackTarget(id);
+    }
+  };
+
+  const tileAction = (tile: { revealed: boolean; monsterId?: string; index: number }) => {
+    if (!tile.revealed) {
+      if (canReveal(run, run.tiles[tile.index])) act(revealTile(run, tile.index));
+      return;
+    }
+    const monster = tile.monsterId ? run.monsters[tile.monsterId] : null;
+    if (armedSkill !== null) {
+      const skill = selectedSkills[armedSkill];
+      if (skill.kind === "aoe" || skill.kind === "heal" || skill.kind === "shield") {
+        resolveSkill(armedSkill);
+      } else if (monster?.alive) {
+        resolveSkill(armedSkill, monster.id);
+      } else {
+        setCombatMsg("这个技能需要点一个怪物");
+      }
+    } else if (monster?.alive) {
+      basicAttackTarget(monster.id);
+    }
+  };
+
   const newRun = () => {
     if (run?.phase === "victory") saveMeta(badgePoints + 3, forged);
+    setArmedSkill(null);
+    setFx(null);
+    setPlayerFx(null);
     setRun(null);
     setScreen("title");
   };
@@ -419,7 +544,7 @@ export default function TurnGame() {
       </header>
 
       <main className="turn-layout">
-        <aside className="turn-panel turn-player">
+        <aside className={`turn-panel turn-player ${playerFx ? `is-${playerFx}` : ""}`}>
           <div className="turn-player-head">
             <div className="turn-player-portrait"><HunterPortrait classId={klass.id} /></div>
             <div>
@@ -453,18 +578,36 @@ export default function TurnGame() {
               商店
             </button>
             {run.player.scrolls.map((id, index) => (
-              <button key={`${id}-${index}`} type="button" disabled={run.phase !== "explore" || run.player.mp < SCROLLS[id].mp} onClick={() => act(castScroll(run, index))}>
+              <button key={`${id}-${index}`} type="button" disabled={run.phase !== "explore" || run.player.mp < SCROLLS[id].mp} onClick={() => resolveScroll(index)}>
                 {SCROLLS[id].name} · {SCROLLS[id].mp} MP
               </button>
             ))}
           </div>
+          {playerFx && <span className={`turn-player-effect is-${playerFx}`} />}
         </aside>
 
-        <section className="turn-stage">
+        <section className={`turn-stage ${fx && (fx.kind === "impact" || fx.kind === "fire") ? "is-shaking" : ""}`}>
+          {(armed || combatMsg) && (
+            <div className={`turn-combat-banner ${armed ? "is-armed" : ""}`}>
+              {armed ? (
+                <>
+                  <b>{armed.name}</b>
+                  <span>{armed.kind === "aoe" || armed.kind === "heal" || armed.kind === "shield" ? "点击任意格释放" : "点击一个怪物释放"}</span>
+                  <button type="button" onClick={() => setArmedSkill(null)}>取消</button>
+                </>
+              ) : <span>{combatMsg}</span>}
+            </div>
+          )}
           {run.bossArena || run.eliteArena ? (
             <div className="turn-boss-arena">
               <div className="turn-arena-label">{run.eliteArena ? "ELITE TRIAL" : "TARGET BOSS"}</div>
-              <div className={`turn-boss-card ${target ? "is-target" : ""}`}>
+              <div
+                className={`turn-boss-card ${target ? "is-target" : ""} ${fx?.targets.includes("boss") ? `is-hit fx-${fx.kind}` : ""}`}
+                role="button"
+                tabIndex={0}
+                onClick={() => monsterClick("boss")}
+                onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") monsterClick("boss"); }}
+              >
                 <Icon name="crown" size={54} />
                 <h2>{target?.name ?? DUNGEONS[run.dungeon].boss}</h2>
                 <p>{run.eliteArena ? "击败精英，打开通往第 11 层的路。" : DUNGEONS[run.dungeon].desc}</p>
@@ -480,6 +623,8 @@ export default function TurnGame() {
                     return variant ? `${variant.name}：${variant.desc}` : "";
                   })()}
                 </div>
+                {fx?.targets.includes("boss") && <span className={`turn-spell-fx fx-${fx.kind}`} />}
+                {fx?.targets.includes("boss") && <span className="turn-damage">{fx.amounts.boss ?? 0}</span>}
                 <div className="turn-boss-affixes">
                   {run.bossAffixes.map((id) => {
                     const affix = BOSS_AFFIXES.find((a) => a.id === id);
@@ -498,19 +643,12 @@ export default function TurnGame() {
                   const isTarget = monster && run.selectedId === monster.id;
                   return (
                     <button
-                      key={tile.index}
+                      key={`${tile.index}-${fx?.id ?? 0}`}
                       type="button"
-                      className={`turn-tile ${tile.revealed ? "is-open" : ""} ${tile.kind === "stairs" ? "is-stairs" : ""} ${tile.kind === "chest" ? "is-chest" : ""} ${blocked ? "is-blocked" : ""} ${revealable ? "is-revealable" : ""} ${isTarget ? "is-target" : ""} ${tile.revealed && tile.kind === "empty" ? "is-empty" : ""}`}
+                      className={`turn-tile ${tile.revealed ? "is-open" : ""} ${tile.kind === "stairs" ? "is-stairs" : ""} ${tile.kind === "chest" ? "is-chest" : ""} ${blocked ? "is-blocked" : ""} ${revealable ? "is-revealable" : ""} ${isTarget ? "is-target" : ""} ${tile.revealed && tile.kind === "empty" ? "is-empty" : ""} ${monster && fx?.targets.includes(monster.id) ? `is-hit fx-${fx.kind}` : ""}`}
                       data-kind={tile.kind}
                       title={!tile.revealed ? (blocked ? (revealable ? "被封锁：可强行破开" : "被怪物封锁") : "未探索") : undefined}
-                      onClick={() => {
-                        if (!tile.revealed) {
-                          if (!revealable) return;
-                          act(revealTile(run, tile.index));
-                        } else if (monster?.alive) {
-                          act(selectMonster(run, monster.id));
-                        }
-                      }}
+                      onClick={() => tileAction(tile)}
                       disabled={!tile.revealed && !revealable}
                     >
                       {!tile.revealed ? (
@@ -518,12 +656,15 @@ export default function TurnGame() {
                           <span className="turn-card-rune">✦</span>
                           <span className="turn-card-state">{blocked ? (revealable ? "破" : "锁") : "?"}</span>
                         </span>
-                      ) : monster?.alive ? (
-                        <span className="turn-monster">
-                          <span className="turn-monster-portrait"><Icon name={monster.glyph} size={30} /></span>
+                      ) : monster && (monster.alive || fx?.targets.includes(monster.id)) ? (
+                        <span className={`turn-monster ${monster.kind}`} data-monster-kind={monster.kind}>
+                          <span className="turn-monster-portrait"><Icon name={monster.glyph} size={42} /></span>
                           <i className="turn-monster-hp"><span style={{ width: `${(monster.hp / monster.maxHp) * 100}%` }} /></i>
                           <em>{monster.name.replace("（精英）", "")}</em>
-                          {run.selectedId === monster.id && <b className="turn-reticle">◎</b>}
+                          <b className="turn-hp-gem">{monster.hp}</b>
+                          {run.selectedId === monster.id && monster.alive && <b className="turn-reticle">◎</b>}
+                          {fx?.targets.includes(monster.id) && <span className={`turn-spell-fx fx-${fx.kind}`} />}
+                          {fx?.targets.includes(monster.id) && <span className="turn-damage">{fx.amounts[monster.id] ?? 0}</span>}
                         </span>
                       ) : tile.kind === "stairs" ? (
                         <span className="turn-stairs"><Icon name="stairs" size={24} /><em>楼梯</em></span>
@@ -574,19 +715,32 @@ export default function TurnGame() {
       </main>
 
       <footer className="turn-actions">
-        <button type="button" className="turn-action is-primary" disabled={!target?.alive || run.phase !== "explore"} onClick={() => act(basicAttack(run))}>
-          <b>1</b><span>普通攻击</span><em>会被反击</em>
+        <button type="button" className="turn-action is-primary" disabled={run.phase !== "explore"} onClick={() => basicAttackTarget()}>
+          <b>1</b><span>普通攻击</span><em>{target?.alive ? "攻击选中目标" : "点击怪物普攻"}</em>
         </button>
         {selectedSkills.map((skill, index) => {
-          const needsTarget = skill.kind === "damage" || skill.kind === "control";
-          const disabled = run.phase !== "explore" || run.player.mp < skill.mp || (needsTarget && !target?.alive);
+          const disabled = run.phase !== "explore" || run.player.mp < skill.mp;
+          const selfSkill = skill.kind === "heal" || skill.kind === "shield";
           return (
-            <button key={skill.id} type="button" className="turn-action" disabled={disabled} onClick={() => act(castSkill(run, index))}>
-              <b>{index + 2}</b><span>{skill.name}</span><em>{skill.mp} MP</em>
+            <button
+              key={skill.id}
+              type="button"
+              className={`turn-action ${armedSkill === index ? "is-armed" : ""}`}
+              disabled={disabled}
+              onClick={() => {
+                if (selfSkill) {
+                  resolveSkill(index);
+                } else {
+                  setArmedSkill(armedSkill === index ? null : index);
+                  setCombatMsg(skill.kind === "aoe" ? "群伤：点击任意格释放" : "点击一个怪物释放");
+                }
+              }}
+            >
+              <b>{index + 2}</b><span>{skill.name}</span><em>{armedSkill === index ? "选择目标…" : `${skill.mp} MP`}</em>
             </button>
           );
         })}
-        <button type="button" className="turn-action" disabled={run.player.potions <= 0 || run.phase !== "explore"} onClick={() => act(drinkPotion(run))}>
+        <button type="button" className="turn-action" disabled={run.player.potions <= 0 || run.phase !== "explore"} onClick={() => { act(drinkPotion(run)); setPlayerFx("heal"); }}>
           <b>4</b><span>药剂</span><em>{run.player.potions} 瓶</em>
         </button>
         <button type="button" className="turn-action is-descend" disabled={!canDescend} onClick={() => { void goNext(); }}>
