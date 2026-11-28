@@ -1164,3 +1164,18 @@
   color: #d18a82;
   font-size: 9px;
 }
+
+.turn-zk-btn {
+  padding: 6px 10px;
+  border: 1px solid rgba(164, 135, 216, 0.35);
+  border-radius: 3px;
+  background: rgba(164, 135, 216, 0.06);
+  color: var(--turn-violet);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.turn-zk-hint {
+  color: #70677f;
+  font-size: 9px;
+}

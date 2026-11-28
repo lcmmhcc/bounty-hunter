@@ -1,0 +1,49 @@
+import { EnokiFlow } from "@mysten/enoki";
+
+const apiKey = import.meta.env.VITE_ENOKI_API_KEY as string | undefined;
+const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
+const redirectUri =
+  (import.meta.env.VITE_ZKLOGIN_REDIRECT_URI as string | undefined) ??
+  `${window.location.origin}/auth`;
+
+export const zkLoginConfigured = Boolean(apiKey && clientId);
+
+let flow: EnokiFlow | null = null;
+
+function getFlow(): EnokiFlow {
+  if (!apiKey) throw new Error("VITE_ENOKI_API_KEY is not configured");
+  if (!flow) flow = new EnokiFlow({ apiKey });
+  return flow;
+}
+
+export async function beginGoogleLogin(): Promise<void> {
+  if (!apiKey || !clientId) {
+    throw new Error("zkLogin is not configured");
+  }
+  const url = await getFlow().createAuthorizationURL({
+    provider: "google",
+    clientId,
+    redirectUrl: redirectUri,
+  });
+  window.location.assign(url);
+}
+
+export async function finishGoogleLogin(): Promise<string | null> {
+  if (!zkLoginConfigured) return null;
+  const address = await getFlow().handleAuthCallback(window.location.hash);
+  return address;
+}
+
+export async function getZkLoginKeypair() {
+  if (!zkLoginConfigured) return null;
+  try {
+    return await getFlow().getKeypair();
+  } catch {
+    return null;
+  }
+}
+
+export async function getZkLoginAddress(): Promise<string | null> {
+  const keypair = await getZkLoginKeypair();
+  return keypair?.getPublicKey().toSuiAddress() ?? null;
+}

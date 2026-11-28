@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ConnectButton, useCurrentAccount, useSignAndExecuteTransactionBlock, useSuiClientQuery } from "@mysten/dapp-kit";
 import { TransactionBlock } from "@mysten/sui.js/transactions";
 import { ORIGINAL_PACKAGE_ID, PACKAGE_ID } from "../constants";
+import { beginGoogleLogin, getZkLoginAddress, zkLoginConfigured } from "../auth/zklogin";
 import type { ClassId } from "../game/types";
 import {
   BOSS_AFFIXES, CLASSES, DUNGEONS, SCROLLS, TALENTS, basicAttack, canReveal, castScroll,
@@ -25,6 +26,8 @@ export default function TurnGame() {
   });
   const account = useCurrentAccount();
   const [chainMsg, setChainMsg] = useState("");
+  const [zkAddress, setZkAddress] = useState<string | null>(null);
+  const [zkMsg, setZkMsg] = useState("");
   const { mutate: signAndExecute, isPending: chainPending } = useSignAndExecuteTransactionBlock();
   const { data: ownedBadges } = useSuiClientQuery(
     "getOwnedObjects",
@@ -35,6 +38,9 @@ export default function TurnGame() {
     },
     { enabled: Boolean(account?.address) },
   );
+  useEffect(() => {
+    getZkLoginAddress().then(setZkAddress).catch(() => undefined);
+  }, []);
   const badgeObjects = (ownedBadges?.data ?? []).map((entry) => ({
     id: entry.data?.objectId ?? "",
     kind: Number((entry.data?.content as { fields?: { kind?: string | number } } | undefined)?.fields?.kind ?? 0),
@@ -149,6 +155,14 @@ export default function TurnGame() {
             </button>
             <span>目标 Boss 徽章 +3 点 · 6 点锻造 1 件装备</span>
             <span className="turn-connect"><ConnectButton /></span>
+            {zkLoginConfigured ? (
+              <button type="button" className="turn-zk-btn" onClick={() => beginGoogleLogin().catch((error) => setZkMsg(error.message))}>
+                {zkAddress ? `zkLogin ${zkAddress.slice(0, 6)}…${zkAddress.slice(-4)}` : "Google zkLogin"}
+              </button>
+            ) : (
+              <span className="turn-zk-hint">zkLogin 未配置</span>
+            )}
+            {zkMsg && <span className="turn-zk-hint">{zkMsg}</span>}
           </div>
           <button type="button" className="turn-start" onClick={begin}>
             开始下潜 <span>DESCEND</span>
