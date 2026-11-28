@@ -5,7 +5,7 @@ import { Transaction } from "@mysten/sui/transactions";
 import { ORIGINAL_PACKAGE_ID, PACKAGE_ID } from "../constants";
 import { beginGoogleLogin, getZkLoginAddress, getZkLoginKeypair, zkLoginConfigured } from "../auth/zklogin";
 import { enokiSigner, grpcClient, startRunTransaction } from "../sui/grpc";
-import type { ClassId, Glyph } from "../game/types";
+import type { ClassId } from "../game/types";
 import {
   BOSS_AFFIXES, BOSS_VARIANTS, CLASSES, DUNGEONS, SCROLLS, TALENTS, TEMP_GEAR, basicAttack, buyShopItem, canReveal, castScroll,
   shopStock, castSkill, chooseTalent, currentMonster, descend, drinkPotion, floorName,
@@ -13,25 +13,13 @@ import {
   type DungeonId, type EquipmentBonus, type TurnRun,
 } from "../game/turn";
 import { HunterPortrait, Icon } from "./Icons";
+import { MonsterArt } from "./MonsterArt";
 import { sfx } from "../game/sfx";
 import { Bar } from "./ui";
 import "../styles/turn.css";
 import "../styles/turn-hearth.css";
 
 type CombatFx = { id: number; kind: string; targets: string[]; amounts: Record<string, number> };
-
-function MonsterArt({ glyph, kind }: { glyph: Glyph; kind: string }) {
-  return (
-    <span className="monster-art" data-glyph={glyph} data-kind={kind}>
-      <span className="monster-horn is-left" />
-      <span className="monster-horn is-right" />
-      <span className="monster-body" />
-      <span className="monster-eye is-left" />
-      <span className="monster-eye is-right" />
-      <Icon name={glyph} size={26} />
-    </span>
-  );
-}
 
 export default function TurnGame() {
   const [screen, setScreen] = useState<"title" | "run">("title");

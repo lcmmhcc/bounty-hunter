@@ -1274,3 +1274,42 @@
   letter-spacing: 0.08em;
   background: rgba(20, 10, 5, 0.5);
 }
+
+/* Hand-drawn SVG portraits */
+.turn-monster-portrait {
+  width: 64px;
+  height: 64px;
+  border-width: 2px;
+  background: radial-gradient(circle at 50% 38%, rgba(255, 220, 160, 0.12), transparent 55%), #160d08;
+}
+.monster-art {
+  background:
+    radial-gradient(circle at 50% 40%, rgba(255, 214, 150, 0.16), transparent 55%),
+    radial-gradient(circle at 50% 75%, rgba(0, 0, 0, 0.5), transparent 70%);
+}
+.monster-aura {
+  position: absolute;
+  inset: 6%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 170, 80, 0.18), transparent 62%);
+  box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.5);
+}
+.monster-art > svg.monster-svg {
+  width: 84%;
+  height: 84%;
+  overflow: visible;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.8)) drop-shadow(0 0 7px rgba(255, 170, 80, 0.24));
+}
+.monster-art[data-kind="elite"] > svg.monster-svg {
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.8)) drop-shadow(0 0 9px rgba(185, 140, 255, 0.45));
+}
+.monster-art[data-kind="boss"] > svg.monster-svg {
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.8)) drop-shadow(0 0 11px rgba(255, 80, 50, 0.55));
+}
+.turn-monster .turn-hp-gem { bottom: 21px; right: 1px; }
+.turn-monster em { font-size: 8px; }
+
+@media (max-width: 760px) {
+  .turn-monster-portrait { width: 40px; height: 40px; }
+  .turn-monster .turn-hp-gem { bottom: 12px; right: 0; }
+}
