@@ -503,6 +503,29 @@ start_run_with_equipment3(class, dungeon, a, b, c, random, ctx)
 
 `atk` 从基础 17 变成 23，正是「灰烬之刃 +6」；`loadout = 1` 表示槽 0 装了 0 号模板；NFT 开局后仍在玩家手里（`give_back` 生效）。
 
+## 6.15 Boss 词条上链（C7，2026-11-29）
+
+`RunMap` 新增 `boss_affixes: u16`（字段 29 → 30，仍在 32 上限内）：
+
+- `new_run` 用 `floor_seed(seed, 201)` 这条**独立随机流**抽 2 个不同词条，
+  不碰 `run.rng`，所以 `npm run parity` 的 1–7 层指纹不受影响；
+- 第 20 层 `create_boss_arena` 按掩码应用能表达的三个：
+  - 元素亲和（bit 5）：物抗 25 → 40、魔抗 20 → 10；
+  - 腐蚀领域（bit 3）：所有治疗 -20%（药剂与治疗卷轴都走 `heal_pct`）；
+  - 反击强化（bit 4）：反击伤害 +10%；
+- 其余 5 个（狂暴提前 / 召唤强化 / 护盾核心 / 嗜血 / 时间压力）依赖阶段与召唤物，
+  Move 目前是单阶段 Boss，先保留位不生效。
+
+真机验证（新包 `0x1e97aab3…40fa`，registry `0x8a3e0f09…c325`，发布 `7puQEt62…`）：
+
+```text
+start_run → RunMap 0xcc16f0c0…527d
+boss_affixes = 24 (0b11000)  → 腐蚀领域 + 反击强化
+atk = 17
+```
+
+`sui move test` **14/14**，新增用例断言掩码恰好两个 bit、且与副本选择无关。
+
 ## 7. 已知限制
 
 1. **Move 回放仍是 bench 版本**
