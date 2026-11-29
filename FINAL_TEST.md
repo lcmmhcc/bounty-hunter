@@ -137,12 +137,12 @@ match:   true
 - 已定位并修复：`RunMap` 有 33 个字段，超过链上 VM 的 32 字段限制；把 `class`/`target_dungeon` 打包为一个字段后，localnet 发布成功；
 - **Devnet 也已发布成功**：用正确的 `sui client ptb` 语法 `withdrawal(amount)` + `0x2::coin::redeem_funds` 从 address balance 提取出 Coin<SUI>，然后发布 `run_map`：
   - 原始 PackageID：`0x3af9dfeecf55dd8f2ad6c7ad55b310ee7f53421f86eb675f6016d4add75adcf1`
-  - 升级后 PackageID（含 `complete_floor_parts`）：`0x651e4d7981a16fa61a16821a515e96ad5a0cff4379d276e262e77e8dcc6c2621`（v3，新增 safe 测试回放入口）
+  - 最新 PackageID（v4，含 safe 回放和护盾测试 item）：`0x564a64e522d8705960e776f597a5ba0689beef87b29dd2de278c446ba6c03d98`
   - `start_run` 已成功创建链上 RunMap：
     `0xcc2c403a06a57301353ccf22adf0fbf4e9001d0f1f90757059284155e1299f91`
   - 真实 `complete_floor_parts` 已成功执行（4 只怪，17 个动作）：
     `WL6qNcqdRz2Bvj5Z5QyE28pfBBEg8hRK8hkoTs2z8tc`
-  - 链上状态已推进到第 4 层（已完成 3 层真实回放）。
+  - 链上状态已推进到第 10 层（已完成 9 层真实回放，使用 safe 测试回放入口和护盾 item）。
 
 因此 `run_map` 还未成功部署，真实 745 actions 回放尚未上链。
 

@@ -474,6 +474,8 @@ fun use_item(run: &mut RunMap, value: u64) {
         assert!(run.potions > 0, EInvalidAction);
         run.potions = run.potions - 1;
         run.hp = min(run.max_hp, run.hp + run.max_hp * 45 / 100);
+    } else if (value == 2) {
+        run.shield = run.shield + run.max_hp * 25 / 100;
     } else {
         let idx = value - 1;
         assert!(idx < vector::length(&run.scrolls), EInvalidAction);
