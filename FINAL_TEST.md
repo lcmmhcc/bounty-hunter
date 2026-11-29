@@ -95,7 +95,8 @@ Test result: OK. Total tests: 10; passed: 10; failed: 0
 - 被封锁格显示“封锁”，点击会提示“先击杀相邻活怪”；
 - 已移除“破”机制：被封锁格不能强行翻开；
 - HUD 显示当前层 seed 低 32 位；
-- 引擎记录 `TurnAction[]`：翻格、普攻、技能、卷轴、药剂、下楼、天赋、商店；本局模拟生成 679 个真实动作，可从 HUD “动作”按钮导出 JSON。
+- 引擎记录 `TurnAction[]`：翻格、普攻、技能、卷轴、药剂、下楼、天赋、商店；本局模拟生成 745 个真实动作，可从 HUD “动作”按钮导出 JSON；
+- `npm run replay` 把这 745 个动作从同一个 seed 重新执行，最终 `phase/floor/HP/MP` 与源局完全一致。
 
 ### Sui seed 验证
 
@@ -112,6 +113,17 @@ HUD SEED: 5d003f3
 每层 `complete_floor` 成功后，前端会重新读取 Run 的新 seed，并用它生成下一层本地地图。
 
 手动“链上本层”提交后按钮会变成“已提交”，避免下楼时重复提交第二笔交易。
+
+## 6.1 动作重放对拍
+
+```text
+npm run replay
+source:  victory, floor 20, HP 187, MP 6, 745 actions
+replay:  victory, floor 20, HP 187, MP 6, 745 actions
+match:   true
+```
+
+说明动作日志已经足以复现本地一局；下一步是把同一个数据布局交给 Move `vector<Action>`。
 
 ## 7. 已知限制
 

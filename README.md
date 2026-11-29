@@ -41,6 +41,7 @@ npm run dev
 npm run build
 npm run lint
 npm run sim
+npm run replay
 ```
 
 合约（含单层回放骨架）：

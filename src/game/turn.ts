@@ -714,6 +714,7 @@ export function castSkill(run: TurnRun, index: number): TurnRun {
   const klass = CLASSES[p.classId];
   const skill = klass.skills[index];
   if (!skill || nextRun.phase !== "explore" || p.mp < skill.mp) return run;
+  nextRun.actions.push({ kind: "skill", index, target: nextRun.selectedId });
   p.mp -= skill.mp;
   const target = nextRun.selectedId ? nextRun.monsters[nextRun.selectedId] : null;
   if (skill.kind === "heal") {
