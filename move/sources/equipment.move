@@ -59,6 +59,11 @@ public fun item_name(slot: u8, item: u8): vector<u8> {
     else { if (item == 0) b"hunter-sigil" else if (item == 1) b"dead-star" else b"blood-compass" }
 }
 
+/// Hand a forged item back to a player without changing ownership semantics.
+public(package) fun give_back(item: Equipment, recipient: address) {
+    transfer::transfer(item, recipient);
+}
+
 #[test_only]
 public fun destroy_for_testing(equipment: Equipment) {
     let Equipment { id, .. } = equipment;

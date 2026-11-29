@@ -177,8 +177,9 @@ export default function TurnGame() {
       if (!keypair) throw new Error("zkLogin keypair 不可用");
       setChainStartMsg("zkLogin 签名并执行 gRPC 交易…");
       if (!RUN_MAP_PACKAGE_ID) throw new Error("VITE_RUN_MAP_PACKAGE_ID 未配置");
+      const gearIds = equipmentObjects.map((item) => item.id).slice(0, 3);
       const result = await grpcClient.signAndExecuteTransaction({
-        transaction: startRunMapTransaction(classIndex, dungeonIndex),
+        transaction: startRunMapTransaction(classIndex, dungeonIndex, gearIds),
         signer: enokiSigner(keypair as never) as never,
       });
       const digest = (result as { Transaction?: { digest?: string } }).Transaction?.digest ?? "unknown";

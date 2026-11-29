@@ -6,15 +6,31 @@ import type { MoveAction } from "../game/moveReplay";
  * Kept separate from the legacy testnet `run` package so the two can coexist
  * until the new engine is deployed and validated end-to-end.
  */
-export const RUN_MAP_PACKAGE_ID = "0x1bd88152edf4df5ce2cf51c42dd7a0436e82a968778ce5fbf1a6416d87dcc9c3";
+export const RUN_MAP_PACKAGE_ID = "0x8867305a42f25184eb6a934ef2e70100d99d22c99d5a571e3264cb58c53438ea";
 
 /** Shared `badge::BadgeRegistry`, created by the package's `init` at publish time. */
-export const BADGE_REGISTRY_ID = "0x313b92dcbcaeef7e7db1a89ac9202846433ff8fb84fda2a7a8ac5b412f9a44c3";
+export const BADGE_REGISTRY_ID = "0x52fd620abbdf0b116b9ce7764dae22f95418049471798dbd45c46e161a4dc4a1";
 
 
-export function startRunMapTransaction(classId: number, dungeon: number): Transaction {
+export function startRunMapTransaction(classId: number, dungeon: number, equipmentIds: string[] = []): Transaction {
   if (!RUN_MAP_PACKAGE_ID) throw new Error("VITE_RUN_MAP_PACKAGE_ID 未配置");
   const tx = new Transaction();
+  if (equipmentIds.length > 0) {
+    // Forged gear is passed by value so the chain can verify ownership, then handed back.
+    tx.moveCall({
+      target: `${RUN_MAP_PACKAGE_ID}::run_map::start_run_with_equipment`,
+      arguments: [
+        tx.pure.u8(classId),
+        tx.pure.u8(dungeon),
+        tx.makeMoveVec({
+          type: `${RUN_MAP_PACKAGE_ID}::equipment::Equipment`,
+          elements: equipmentIds.map((id) => tx.object(id)),
+        }),
+        tx.object("0x8"),
+      ],
+    });
+    return tx;
+  }
   tx.moveCall({
     target: `${RUN_MAP_PACKAGE_ID}::run_map::start_run`,
     arguments: [tx.pure.u8(classId), tx.pure.u8(dungeon), tx.object("0x8")],

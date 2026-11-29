@@ -2,6 +2,7 @@
 module bounty_hunter::run_map_tests;
 
 use bounty_hunter::badge::{Self, Badge};
+use bounty_hunter::equipment::{Self, Equipment};
 use bounty_hunter::run_map;
 use sui::clock;
 use sui::test_scenario;
@@ -190,3 +191,35 @@ fun floor_generator_matches_ts_parity_digest() {
     test_scenario::end(ts);
 }
 
+
+#[test]
+fun start_run_with_equipment_applies_bonuses_and_returns_the_nfts() {
+    let mut ts = test_scenario::begin(@0x1);
+    let ctx = test_scenario::ctx(&mut ts);
+    let b1 = badge::new_for_testing(3, 0, 1, ctx);
+    let b2 = badge::new_for_testing(3, 0, 1, ctx);
+    let b3 = badge::new_for_testing(3, 0, 1, ctx);
+    let b4 = badge::new_for_testing(3, 0, 1, ctx);
+    equipment::forge(vector[b1, b2], 0, 0, 1, clock::borrow(), ctx);
+    equipment::forge(vector[b3, b4], 1, 0, 1, clock::borrow(), ctx);
+    test_scenario::next_tx(&mut ts, @0x1);
+
+    let weapon = test_scenario::take_from_sender<Equipment>(&ts);
+    let armor = test_scenario::take_from_sender<Equipment>(&ts);
+    let ctx = test_scenario::ctx(&mut ts);
+    run_map::start_run_with_seed_and_equipment(0, 0, vector[weapon, armor], 20261129, ctx);
+    test_scenario::next_tx(&mut ts, @0x1);
+
+    let run = test_scenario::take_from_sender<run_map::RunMap>(&ts);
+    assert!(run_map::atk(&run) == 23, 1); // 17 + 6 from the ashen blade
+    assert!(run_map::max_hp(&run) == 154, 2); // 136 + 18 from iron vow
+    assert!(run_map::loadout(&run) == 0x11, 3);
+    run_map::destroy_for_testing(run);
+
+    // the two NFTs come straight back to the player
+    let back1 = test_scenario::take_from_sender<Equipment>(&ts);
+    let back2 = test_scenario::take_from_sender<Equipment>(&ts);
+    equipment::destroy_for_testing(back1);
+    equipment::destroy_for_testing(back2);
+    test_scenario::end(ts);
+}

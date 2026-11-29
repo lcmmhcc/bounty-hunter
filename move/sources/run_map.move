@@ -7,6 +7,7 @@
 module bounty_hunter::run_map;
 
 use bounty_hunter::badge::{Self, BadgeRegistry};
+use bounty_hunter::equipment::{Self, Equipment};
 
 use sui::clock::Clock;
 use sui::event;
@@ -21,6 +22,15 @@ const MAX_ACTIONS: u64 = 1024;
 
 const STATUS_ACTIVE: u8 = 0;
 const STATUS_FINISHED: u8 = 1;
+
+// RunMap packs its small booleans and status into one byte to stay under the
+// VM's 32-field limit; `loadout` uses the space that frees up.
+const FLAG_VICTORY: u8 = 1;
+const FLAG_DEFEAT: u8 = 2;
+const FLAG_BOSS: u8 = 4;
+const FLAG_ELITE: u8 = 8;
+const FLAG_PASSIVE_USED: u8 = 16;
+const FLAG_PENDING_TALENT: u8 = 32;
 
 const TILE_EMPTY: u8 = 0;
 const TILE_START: u8 = 1;
@@ -81,6 +91,11 @@ public struct Monster has copy, drop, store {
     attack_type: u8, // 0 physical, 1 magic, 2 true
 }
 
+fun has_flag(run: &RunMap, flag: u8): bool { (run.flags & flag) != 0 }
+fun set_flag(run: &mut RunMap, flag: u8, on: bool) {
+    if (on) run.flags = run.flags | flag else run.flags = run.flags & (255 ^ flag);
+}
+
 public struct RunMap has key {
     id: UID,
     player: address,
@@ -100,20 +115,17 @@ public struct RunMap has key {
     potions: u64,
     keys: u64,
     shield: u64,
-    passive_used: bool,
+    flags: u8,
     tiles: vector<Tile>,
     monsters: vector<Monster>,
     selected: u8,
     kills: u64,
     floor_kills: u64,
     turns: u64,
-    pending_talent: bool,
     talents: vector<u8>,
     scrolls: vector<u8>,
     shop_bought: vector<u8>,
-    phase: u8, // 0 explore, 1 victory, 2 defeat
-    boss_arena: bool,
-    elite_arena: bool,
+    loadout: u16,
 }
 
 public struct FloorStarted has copy, drop {
@@ -135,6 +147,66 @@ public struct FloorCompleted has copy, drop {
 public fun start_run(class: u8, target_dungeon: u8, random: &Random, ctx: &mut TxContext) {
     let seed = random::new_generator(random, ctx).generate_u64();
     start_run_with_seed(class, target_dungeon, seed, ctx);
+}
+
+/// Boss gear keeps its bonuses on the RunMap: pass up to three owned Equipment
+/// objects, they are read, applied and handed straight back to the sender.
+public fun start_run_with_equipment(
+    class: u8,
+    target_dungeon: u8,
+    items: vector<Equipment>,
+    random: &Random,
+    ctx: &mut TxContext,
+) {
+    let seed = random::new_generator(random, ctx).generate_u64();
+    start_run_with_seed_and_equipment(class, target_dungeon, items, seed, ctx);
+}
+
+public fun start_run_with_seed_and_equipment(
+    class: u8,
+    target_dungeon: u8,
+    items: vector<Equipment>,
+    seed: u64,
+    ctx: &mut TxContext,
+) {
+    assert!(class < 3, EInvalidAction);
+    assert!(target_dungeon < 3, EInvalidAction);
+    assert!(vector::length(&items) <= 3, EInvalidAction);
+    let mut run = new_run(class, target_dungeon, seed, ctx);
+    apply_equipment(&mut run, items, ctx);
+    transfer::transfer(run, tx_context::sender(ctx));
+}
+
+/// Mirrors the forged-equipment bonuses in `TurnGame.forgeBonus`; crit has no
+/// RunMap field, so a crit-only trinket contributes nothing on chain.
+fun gear_bonus(slot: u8, item: u8): (u64, u64, u64, u64, u64) {
+    if (slot == 0 && item == 0) (6, 0, 0, 0, 0)
+    else if (slot == 0 && item == 1) (4, 2, 0, 0, 0)
+    else if (slot == 1 && item == 0) (0, 0, 18, 5, 0)
+    else if (slot == 1 && item == 1) (0, 0, 0, 0, 8)
+    else if (slot == 2 && item == 1) (0, 4, 0, 0, 0)
+    else (0, 0, 0, 0, 0)
+}
+
+fun apply_equipment(run: &mut RunMap, mut items: vector<Equipment>, ctx: &mut TxContext) {
+    let mut loadout: u16 = 0;
+    while (vector::length(&items) > 0) {
+        let item_nft = vector::pop_back(&mut items);
+        let slot = equipment::slot(&item_nft);
+        let item = equipment::item(&item_nft);
+        let (atk, mag, hp, pr, mr) = gear_bonus(slot, item);
+        run.atk = run.atk + atk;
+        run.mag = run.mag + mag;
+        run.max_hp = run.max_hp + hp;
+        run.hp = run.hp + hp;
+        run.phys_res = run.phys_res + pr;
+        run.magic_res = run.magic_res + mr;
+        let shift: u8 = slot * 4;
+        loadout = loadout | ((((item as u16) + 1) << shift));
+        equipment::give_back(item_nft, tx_context::sender(ctx));
+    };
+    vector::destroy_empty(items);
+    run.loadout = loadout;
 }
 
 public fun start_run_with_seed(class: u8, target_dungeon: u8, seed: u64, ctx: &mut TxContext) {
@@ -165,20 +237,17 @@ fun new_run(class: u8, target_dungeon: u8, seed: u64, ctx: &mut TxContext): RunM
         potions: 3,
         keys: 0,
         shield: 0,
-        passive_used: false,
+        flags: 0,
         tiles: vector[],
         monsters: vector[],
         selected: 255,
         kills: 0,
         floor_kills: 0,
         turns: 0,
-        pending_talent: false,
         talents: vector[],
         scrolls: vector[],
         shop_bought: vector[],
-        phase: STATUS_ACTIVE,
-        boss_arena: false,
-        elite_arena: false,
+        loadout: 0,
     };
     create_tiles(&mut run, 1);
     run
@@ -421,7 +490,7 @@ fun advance_turn(run: &mut RunMap) {
         };
         i = i + 1;
     };
-    if (run.hp == 0) run.phase = 2;
+    if (run.hp == 0) run.flags = run.flags | FLAG_DEFEAT;
 }
 
 fun attack(run: &mut RunMap, target: u8) {
@@ -516,8 +585,8 @@ fun scroll_stats(scroll: u8): (u64, u64, u8) {
 }
 
 fun use_talent(run: &mut RunMap, talent: u8) {
-    assert!(run.pending_talent, EInvalidAction);
-    run.pending_talent = false;
+    assert!(has_flag(run, FLAG_PENDING_TALENT), EInvalidAction);
+    run.flags = run.flags & (255 ^ FLAG_PENDING_TALENT);
     vector::push_back(&mut run.talents, talent);
     if (talent == 0) { run.atk = run.atk + 2; run.mag = run.mag + 2; }
     else if (talent == 1) { run.max_hp = run.max_hp + 18; run.hp = min(run.max_hp, run.hp + 18); }
@@ -535,8 +604,10 @@ fun shop_buy(run: &mut RunMap, index: u8) {
 }
 
 fun enter_floor(run: &mut RunMap, floor: u8) {
-    run.elite_arena = floor == 10;
-    run.boss_arena = floor == 20;
+    let is_elite = floor == 10;
+    let is_boss = floor == 20;
+    set_flag(run, FLAG_ELITE, is_elite);
+    set_flag(run, FLAG_BOSS, is_boss);
     if (floor == 10) { create_elite_arena(run); }
     else if (floor == 20) { create_boss_arena(run); }
     else { create_tiles(run, floor); }
@@ -625,7 +696,7 @@ public fun complete_floor(run: &mut RunMap, actions: vector<Action>, random: &Ra
 
 fun complete_floor_internal(run: &mut RunMap, actions: vector<Action>, next_seed: u64, ctx: &TxContext, safe: bool) {
     assert!(run.player == tx_context::sender(ctx), EWrongPlayer);
-    assert!(run.phase == STATUS_ACTIVE, EFinished);
+    assert!(!has_flag(run, FLAG_VICTORY) && !has_flag(run, FLAG_DEFEAT), EFinished);
     assert!(vector::length(&actions) <= MAX_ACTIONS, ETooManyActions);
 
     let mut i = 0;
@@ -648,7 +719,7 @@ fun complete_floor_internal(run: &mut RunMap, actions: vector<Action>, next_seed
         i = i + 1;
     };
 
-    let required = if (run.elite_arena || run.boss_arena) 1 else MONSTER_COUNT;
+    let required = if (has_flag(run, FLAG_ELITE) || has_flag(run, FLAG_BOSS)) 1 else MONSTER_COUNT;
     assert!(run.floor_kills == required, ENotCleared);
     event::emit(FloorCompleted {
         run_id: object::id(run),
@@ -660,7 +731,7 @@ fun complete_floor_internal(run: &mut RunMap, actions: vector<Action>, next_seed
     });
 
     if (run.floor == MAX_FLOOR) {
-        run.phase = STATUS_FINISHED;
+        set_flag(run, FLAG_VICTORY, true);
         run.seed = next_seed;
     } else {
         run.floor = run.floor + 1;
@@ -669,7 +740,9 @@ fun complete_floor_internal(run: &mut RunMap, actions: vector<Action>, next_seed
         run.mp = min(run.max_mp, run.mp + 5);
         run.keys = 0;
         run.shop_bought = vector[];
-        run.pending_talent = run.floor == 3 || run.floor == 6 || run.floor == 9 || run.floor == 12 || run.floor == 15 || run.floor == 18;
+        let next_talent = run.floor == 3 || run.floor == 6 || run.floor == 9
+            || run.floor == 12 || run.floor == 15 || run.floor == 18;
+        set_flag(run, FLAG_PENDING_TALENT, next_talent);
         run.player_hp_heal();
         let next_floor = run.floor;
         enter_floor(run, next_floor);
@@ -682,7 +755,7 @@ fun player_hp_heal(run: &mut RunMap) {
     run.max_mp = run.max_mp + 2;
     run.atk = run.atk + 2;
     run.mag = run.mag + 2;
-    run.passive_used = false;
+    set_flag(run, FLAG_PASSIVE_USED, false);
 }
 
 fun damage(raw: u64, res: u64): u64 {
@@ -702,12 +775,16 @@ public fun keys(run: &RunMap): u64 { run.keys }
 public fun tile(run: &RunMap, idx: u64): Tile { *vector::borrow(&run.tiles, idx) }
 public fun monster(run: &RunMap, idx: u64): Monster { *vector::borrow(&run.monsters, idx) }
 public fun monster_kind(run: &RunMap, idx: u64): u8 { vector::borrow(&run.monsters, idx).kind }
-public fun elite_arena(run: &RunMap): bool { run.elite_arena }
-public fun boss_arena(run: &RunMap): bool { run.boss_arena }
+public fun elite_arena(run: &RunMap): bool { has_flag(run, FLAG_ELITE) }
+public fun boss_arena(run: &RunMap): bool { has_flag(run, FLAG_BOSS) }
 public fun tile_count(_run: &RunMap): u64 { TILE_COUNT }
 public fun tile_revealed(run: &RunMap, idx: u64): bool { vector::borrow(&run.tiles, idx).revealed }
 public fun monster_count(run: &RunMap): u64 { monster_len(run) }
-public fun status(run: &RunMap): u8 { run.phase }
+public fun status(run: &RunMap): u8 {
+    if (has_flag(run, FLAG_VICTORY)) STATUS_FINISHED
+    else if (has_flag(run, FLAG_DEFEAT)) 2
+    else STATUS_ACTIVE
+}
 
 public fun reveal_action(target: u8): Action { Action { kind: ACTION_REVEAL, target, value: 0 } }
 public fun attack_action(target: u8): Action { Action { kind: ACTION_ATTACK, target, value: 0 } }
@@ -717,7 +794,10 @@ public fun descend_action(): Action { Action { kind: ACTION_DESCEND, target: 0, 
 public fun talent_action(id: u8): Action { Action { kind: ACTION_TALENT, target: id, value: 0 } }
 public fun shop_action(index: u8): Action { Action { kind: ACTION_SHOP, target: index, value: 0 } }
 public fun scrolls(run: &RunMap): u64 { vector::length(&run.scrolls) }
-public fun pending_talent(run: &RunMap): bool { run.pending_talent }
+public fun pending_talent(run: &RunMap): bool { has_flag(run, FLAG_PENDING_TALENT) }
+public fun loadout(run: &RunMap): u16 { run.loadout }
+public fun atk(run: &RunMap): u64 { run.atk }
+public fun max_hp(run: &RunMap): u64 { run.max_hp }
 
 #[test_only]
 public fun new_run_for_testing(class: u8, target_dungeon: u8, seed: u64, ctx: &mut TxContext): RunMap {
@@ -737,7 +817,7 @@ public fun destroy_for_testing(run: RunMap) {
 /// be enforced by `BadgeRegistry`. The run object is burned on success.
 public fun finish_run(run: RunMap, registry: &mut BadgeRegistry, clock: &Clock, ctx: &mut TxContext) {
     assert!(run.player == tx_context::sender(ctx), EWrongPlayer);
-    assert!(run.floor == MAX_FLOOR && run.phase == STATUS_FINISHED, EFinished);
+    assert!(run.floor == MAX_FLOOR && has_flag(&run, FLAG_VICTORY), EFinished);
     badge::claim_badge(registry, BOSS_BADGE_KIND, run.class / 16, SEASON, run.player, clock, ctx);
     let RunMap { id, .. } = run;
     object::delete(id);
