@@ -306,6 +306,28 @@ tx.moveCall({
 
 部署：提交 `2aa5c12` 推送后 Vercel 重建成功，线上 bundle `assets/index-bce532cb.js` 含该入口。
 
+## 6.7 真机链路测试暴露的两个问题（2026-11-29）
+
+在线上站点用 zkLogin 真跑了一局第 1 层（Chrome 实际点击，非脚本）：
+
+1. **已修复：开局可能拿到别的包的 RunMap**
+   `zkLogin` 地址同时持有 `0x71151a…`、`0xb834…`、`0x1bd881…` 三个包的 `run_map::RunMap`，
+   原实现按 `type.endsWith("::run_map::RunMap")` 过滤并按 version 排序，拿到的是旧包的 Run，
+   首次「链上本层」直接 `TypeMismatch`。
+   现改为按 `RUN_MAP_PACKAGE_ID` 前缀过滤 + 索引延迟轮询，并去掉「拿不到也继续」的兜底（提交 `9efb97b`）。
+
+2. **未修复：本地动作序列在链上清不掉本层**
+   重新开局（新包 Run `0x0b80ab…`）后打空 4 只怪（回合 42），点「链上本层」得到：
+
+   ```text
+   MoveAbort ... abort code: 7, in ...::run_map::complete_floor_internal
+   ```
+
+   `7 = ENotCleared`。根因就是 §7.1 说的：TS 与 Move 的地图/怪物索引/RNG 不同源，
+   且客户端提交时还过滤掉了 `reveal`，所以 Move 侧根本没清层。
+   这说明「每层真实回放」目前只在 `scripts/chain-run.mjs`（按链上状态现算动作）成立，
+   浏览器里的链路还没打通。
+
 ## 7. 已知限制
 
 1. **Move 回放仍是 bench 版本**
