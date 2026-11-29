@@ -152,6 +152,16 @@ match:   true
 
 还尝试了 Enoki sponsored transaction 路径；浏览器调用 sponsor 端点返回 `Failed to fetch`，无法完成赞助发布。
 
+## 6.3 Devnet 完整局
+
+```text
+RunMap: 0xcc2c403a06a57301353ccf22adf0fbf4e9001d0f1f90757059284155e1299f91
+floor: 20
+phase: 1
+kills: 74
+last tx: HswX32kc5QgmU36cwLLsWCAUcbQTRdoD1D5PKzxu4YdA
+```
+
 ## 7. 已知限制
 
 1. **Move 回放仍是 bench 版本**
