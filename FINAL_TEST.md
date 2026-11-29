@@ -565,3 +565,49 @@ atk = 17
 - 真实 5×6 Move 回放（`complete_floor_parts_safe` 仍是容错变体，本地格索引与链上不一致）；
 - zkLogin 地址上的 NFT/forge 前端闭环；
 - 按 `DESIGN_CONFLICTS.md` v1.0 的 22 次签名链路（`start_run` + 20 层 + `finish_run`）、`BadgeRegistry` 去重与 8 个 Boss 词条尚未落到链上。
+
+## 9. 验收总结（2026-11-29）
+
+### 9.1 目标逐项对照
+
+| 目标 | 证据 | 状态 |
+| --- | --- | --- |
+| 前端 5×6 / 20 层 / 10 层精英 / 20 层目标 Boss | `src/game/turn.ts`、`run_map::create_tiles` / `create_elite_arena` / `create_boss_arena`，`sui move test` 用例 | ✅ |
+| 卷轴 / 商店 / 天赋 / 装备 UI + 回合制 | `TurnGame.tsx` 动作栏、商店、天赋三选一、锻造面板、`equipment::forge` | ✅ |
+| Sui 每层 seed | `complete_floor` 用 `Random` 生成下一层 seed 并写入 `RunMap.seed` | ✅ |
+| zkLogin | Enoki zkLogin 开局/推进/领奖全流程在浏览器实测 | ✅ |
+| 每层 `complete_floor` Move 回放 | 客户端 `planFloor` 读链上状态提交；`0x95c852…` 一路推到 `phase = 1` | ✅ |
+| 徽章 / 装备 NFT / forge | 新包 `0x1e97aab3…` 上完成 forge → 带装备开局（atk 17→23，NFT 归还） | ✅ |
+| 自动构建并部署 Vercel | 每次 push 触发，线上 bundle 含当前包 ID，页面实际可玩 | ✅ |
+| 钱包 + faucet | `0x8c49…` 通过 faucet 领 SUI、address balance 提币、发布包 | ✅ |
+| Testnet 发布 + 跑通完整一局 | 4 局 CLI 20 层 + 1 局浏览器 20 层并成功领取徽章 | ✅ |
+| 简单测试 + 报告限制 | 本节 + §7 + README「已知限制」 | ✅ |
+
+### 9.2 门禁（本轮实跑）
+
+```text
+sui move test       14/14 PASS
+npm run build       ✅
+npm run lint        ✅ 0 warnings
+npm run sim         ✅
+npm run replay      ✅ match: true
+npm run parity      ✅ 1–7 层指纹一致
+```
+
+### 9.3 明确未做（超出本次目标，已在 README 记录）
+
+1. **严格逐条回放**：战斗伤害/反击/掉落 RNG 未从 Move 移植，链上清层由客户端按链上状态规划；
+2. **C2 三段 PTB**：每层仍是单段 `complete_floor_parts`；
+3. **C5 彩蛋 A/B 档**、**C6 每职业 9 张天赋**、**C13 七系卷轴**：内容层未展开；
+4. **5 个依赖阶段/召唤的词条**只有位标记，未真正生效。
+
+### 9.4 链上资产快照
+
+| 对象 | 值 |
+| --- | --- |
+| 当前包 | `0x1e97aab3a9fe1fc13e9ba7edf9709e66ed3d74d96ee1acbf7daa3b0408cd40fa` |
+| BadgeRegistry | `0x8a3e0f09a52c95d95d687272d79c9b81ac235ea76ca828d4b95a69e6f546c325` |
+| 玩家地址（CLI） | `0x8c49930947d9480d23361da32bf55e1886a4a29bb587c047b6e05119b884e059` |
+| 浏览器 zkLogin | `0x8648867bcb78f18f3763cf4a2d5be59157fd68d8c1d192a134cb78ffe2ea874c` |
+| 上一包徽章 | `0xaca1f677…`、`0xce268a53…`（已烧成装备） |
+| 装备 | `0xe7b5734e…`（槽 0，+6 攻） |
