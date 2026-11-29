@@ -526,6 +526,31 @@ atk = 17
 
 `sui move test` **14/14**，新增用例断言掩码恰好两个 bit、且与副本选择无关。
 
+## 6.16 每层三段回放（C2，2026-11-29）
+
+按 `DESIGN_CONFLICTS` C2 把「每层 1 个 PTB 内 3 段」真正落到链上：
+
+```move
+complete_floor_part      (run, kinds, targets, values, ctx)   // 只应用动作
+complete_floor_part_safe (同上，跳过已死目标)
+complete_floor_finish    (run, random, ctx)                    // 校验清层 + 生成下一层 seed
+```
+
+- 分段的调用**不消耗 Random、不推进楼层**，只有 `complete_floor_finish` 会写 `seed` 并进入下一层；
+- `complete_floor_parts` / `_parts_safe` 保留为「一次应用 + finish」的便捷入口（CLI 与非分段场景）；
+- 客户端 `completeFloorMapTransaction` 把动作切成 3 段 + 1 次 finish，仍是一笔签名；
+- 驱动脚本同步改成 3 段 + finish。
+
+真机验证（新包 `0x35e4724a…1263`，registry `0xad1feaf3…be15`，发布 `A815GnZh…`）：
+
+```text
+run 0x1209d54f…1f33
+floor 1 ok A41Nu3J9…TKJT
+floor 2 ok 4WMo58Ab…Cj
+```
+
+`sui move test` **15/15**，新增用例走「两段攻击 + 一段空段 + finish」清掉第 1 层。
+
 ## 7. 已知限制
 
 1. **Move 回放仍是 bench 版本**
