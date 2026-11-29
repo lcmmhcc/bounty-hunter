@@ -52,30 +52,84 @@ export function finishRunTransaction(runId: string): Transaction {
   return tx;
 }
 
-/** Chain-side RunMap fields the client needs to finish a floor deterministically. */
+/** Chain-side RunMap fields the client needs to finish a floor safely. */
 export type ChainRunFields = {
   atk?: string | number;
-  monsters?: { hp?: string | number; alive?: boolean; phys_res?: string | number }[];
+  mag?: string | number;
+  hp?: string | number;
+  max_hp?: string | number;
+  mp?: string | number;
+  potions?: string | number;
+  phys_res?: string | number;
+  monsters?: { hp?: string | number; alive?: boolean; phys_res?: string | number; magic_res?: string | number }[];
 };
 
 const num = (v: unknown): number => (typeof v === "string" ? Number(v) : typeof v === "number" ? v : 0);
 
+/** Secondary skill per class: cost, multiplier, and whether it uses magic. */
+const SKILL: Record<number, { cost: number; mult: number; magic: boolean }> = {
+  0: { cost: 8, mult: 10, magic: false },
+  1: { cost: 16, mult: 12, magic: false },
+  2: { cost: 12, mult: 12, magic: true },
+};
+
 /**
- * Attacks needed to finish whatever is still alive on chain after the local
- * action list is replayed. The on-chain RNG rolls damage, so the local count can
- * land one hit short; extras are harmless because the safe replay skips dead
- * targets.
+ * Finish the chain floor from its own state.
+ *
+ * Local actions cannot be replayed verbatim (items and MP live in two different
+ * counters), so the client plans attacks/skills/potions against the on-chain
+ * numbers. Skills must only target monsters still alive: unlike attacks, the safe
+ * replay does not skip them on a dead target.
  */
-export function topUpAttacks(fields: ChainRunFields): MoveAction[] {
+export function planFloor(fields: ChainRunFields, classId: number): MoveAction[] {
+  const actions: MoveAction[] = [];
+  const maxHp = num(fields.max_hp);
   const atk = num(fields.atk);
-  const extra: MoveAction[] = [];
-  (fields.monsters ?? []).forEach((monster, index) => {
-    if (!monster.alive) return;
-    const hp = num(monster.hp);
-    const res = num(monster.phys_res);
-    const perHit = Math.max(1, Math.floor((atk * (100 - res)) / 100));
-    const hits = Math.min(40, Math.ceil(hp / perHit) + 1);
-    for (let i = 0; i < hits; i += 1) extra.push({ kind: 2, target: index, value: 0 });
-  });
-  return extra;
+  const mag = num(fields.mag);
+  const physRes = num(fields.phys_res);
+  const skill = SKILL[classId] ?? SKILL[0];
+  let hp = num(fields.hp);
+  let mp = num(fields.mp);
+  let potions = num(fields.potions);
+
+  const heal = () => {
+    if (potions <= 0 || hp <= 0 || hp >= maxHp) return;
+    potions -= 1;
+    hp = Math.min(maxHp, hp + Math.floor((maxHp * 45) / 100));
+    actions.push({ kind: 4, target: 0, value: 0 });
+  };
+  if (hp * 100 < maxHp * 70) heal();
+
+  const targets = (fields.monsters ?? [])
+    .map((m, index) => ({ index, hp: num(m.hp), alive: Boolean(m.alive), phys: num(m.phys_res), magic: num(m.magic_res) }))
+    .filter((m) => m.alive)
+    .sort((a, b) => b.hp - a.hp);
+
+  for (const target of targets) {
+    let remaining = target.hp;
+    while (remaining > 0 && mp >= skill.cost) {
+      const raw = (skill.magic ? mag : atk) * skill.mult;
+      const res = skill.magic ? target.magic : target.phys;
+      const dmg = Math.max(1, Math.floor((raw * (100 - res)) / 100));
+      actions.push({ kind: 3, target: target.index, value: 1 });
+      mp -= skill.cost;
+      remaining -= dmg;
+      if (remaining > 0 && hp * 100 < maxHp * 40) heal();
+    }
+    if (remaining > 0) {
+      const per = Math.max(1, Math.floor((atk * (100 - target.phys)) / 100));
+      const counter = Math.max(1, Math.floor((9 * (100 - physRes)) / 100));
+      while (remaining > 0) {
+        actions.push({ kind: 2, target: target.index, value: 0 });
+        remaining -= per;
+        if (remaining > 0) {
+          hp -= counter;
+          if (hp * 100 < maxHp * 35) heal();
+          if (hp <= 0) break;
+        }
+      }
+    }
+    if (hp <= 0) break;
+  }
+  return actions;
 }

@@ -4,7 +4,7 @@ import { TransactionBlock } from "@mysten/sui.js/transactions";
 import { ORIGINAL_PACKAGE_ID, PACKAGE_ID } from "../constants";
 import { beginGoogleLogin, getZkLoginAddress, getZkLoginKeypair, zkLoginConfigured } from "../auth/zklogin";
 import { enokiSigner, grpcClient } from "../sui/grpc";
-import { BADGE_REGISTRY_ID, RUN_MAP_PACKAGE_ID, completeFloorMapTransaction, finishRunTransaction, startRunMapTransaction, topUpAttacks, type ChainRunFields } from "../sui/runMap";
+import { BADGE_REGISTRY_ID, RUN_MAP_PACKAGE_ID, completeFloorMapTransaction, finishRunTransaction, startRunMapTransaction, planFloor, type ChainRunFields } from "../sui/runMap";
 import type { ClassId } from "../game/types";
 import {
   BOSS_AFFIXES, BOSS_VARIANTS, CLASSES, DUNGEONS, SCROLLS, TALENTS, TEMP_GEAR, basicAttack, buyShopItem, canReveal, castScroll,
@@ -72,6 +72,7 @@ export default function TurnGame() {
   const [chainSynced, setChainSynced] = useState(false);
   const [chainNextSeed, setChainNextSeed] = useState<number | null>(null);
   const [chainActionCursor, setChainActionCursor] = useState(0);
+  const [chainFinished, setChainFinished] = useState(false);
   const [replayOpen, setReplayOpen] = useState(false);
   const [armedSkill, setArmedSkill] = useState<number | null>(null);
   const [combatMsg, setCombatMsg] = useState("");
@@ -416,13 +417,12 @@ export default function TurnGame() {
       const keypair = await getZkLoginKeypair();
       if (!keypair) throw new Error("zkLogin keypair 不可用");
       if (!RUN_MAP_PACKAGE_ID) throw new Error("VITE_RUN_MAP_PACKAGE_ID 未配置");
-      // Only plain attacks replay verbatim: items and skills carry local counters
-      // (potions/scrolls/MP) that the chain tracks separately, so replaying them can
-      // abort the whole floor. Everything else is finished by the top-up below.
-      const pending = run.actions.slice(chainActionCursor).filter((a) => a.kind === "attack");
+      // The chain tracks its own HP/MP/potions, so the floor is finished from that
+      // state instead of replaying local items (which would abort the whole floor).
+      const classIndex = classId === "blade" ? 0 : classId === "ranger" ? 1 : 2;
       const before = await grpcClient.getObject({ objectId: chainRunId, include: { json: true } });
       const chainFields = before.object.json as ChainRunFields | null;
-      const actions = [...toMoveActions(pending), ...topUpAttacks(chainFields ?? {})];
+      const actions = planFloor(chainFields ?? {}, classIndex);
       if (!actions.length) throw new Error("链上本层已经清空");
       const floorTx = completeFloorMapTransaction(chainRunId, actions);
       const result = await grpcClient.signAndExecuteTransaction({
@@ -431,10 +431,12 @@ export default function TurnGame() {
       });
       const digest = (result as { Transaction?: { digest?: string } }).Transaction?.digest ?? "unknown";
       const updated = await grpcClient.getObject({ objectId: chainRunId, include: { json: true } });
-      const fields = updated.object.json as { seed?: string | number } | null;
+      const fields = updated.object.json as { seed?: string | number; phase?: string | number } | null;
       const nextSeed = fields?.seed !== undefined ? Number(BigInt(fields.seed) & 0xffffffffn) : null;
+      const phase = fields?.phase !== undefined ? Number(fields.phase) : 0;
       setChainActionCursor(run.actions.length);
       setChainNextSeed(nextSeed);
+      setChainFinished(phase === 1);
       setChainSynced(true);
       setChainSyncMsg(`Testnet run_map 本层成功：${digest.slice(0, 12)}…${nextSeed !== null ? " seed 已同步" : ""}`);
       return nextSeed;
@@ -622,11 +624,11 @@ export default function TurnGame() {
             动作 {run.actions.length}
           </button>
           {chainRunId && (
-            <button type="button" className="turn-sync-btn" disabled={chainSynced} onClick={() => { void syncFloor(); }} title="链上回放：提交本层动作">
-              {chainSynced ? "已提交" : "链上本层"}
+            <button type="button" className="turn-sync-btn" disabled={chainFinished} onClick={() => { void syncFloor(); }} title="链上回放：提交本层动作">
+              {chainFinished ? "链上已通关" : chainSynced ? "再推进一层" : "链上本层"}
             </button>
           )}
-          {chainRunId && run.floor === 20 && arenaClear && (
+          {chainRunId && (chainFinished || run.floor === 20 || chainSynced) && (
             <button type="button" className="turn-sync-btn" disabled={badgeClaimed} onClick={() => { void claimBadge(); }} title="第 20 层目标 Boss 徽章，每 Boss/赛季/玩家限 1 枚">
               {badgeClaimed ? "已领取" : "领取徽章"}
             </button>
