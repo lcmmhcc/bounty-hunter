@@ -181,21 +181,22 @@ export default function TurnGame() {
         signer: enokiSigner(keypair as never) as never,
       });
       const digest = (result as { Transaction?: { digest?: string } }).Transaction?.digest ?? "unknown";
-      const owned = await grpcClient.listOwnedObjects({
-        owner: zkAddress as string,
-        limit: 50,
-      });
-      const latest = [...owned.objects]
-        .filter((o) => o.type?.endsWith("::run_map::RunMap"))
-        .sort((a, b) => Number(b.version) - Number(a.version))[0];
-      const runId = latest?.objectId;
-      let seed = Date.now();
-      if (runId) {
-        const object = await grpcClient.getObject({ objectId: runId, include: { json: true } });
-        const fields = object.object.json as { seed?: string | number } | null;
-        seed = fields?.seed !== undefined ? Number(BigInt(fields.seed) & 0xffffffffn) : seed;
-        setChainRunId(runId);
+      // Older packages also expose `run_map::RunMap`; only the current package's type can be
+      // replayed by this client. Indexing lags the execution, so poll briefly for the new object.
+      const typePrefix = `${RUN_MAP_PACKAGE_ID}::`;
+      let runId: string | undefined;
+      for (let attempt = 0; attempt < 6 && !runId; attempt += 1) {
+        if (attempt > 0) await new Promise((resolve) => { window.setTimeout(resolve, 700); });
+        const owned = await grpcClient.listOwnedObjects({ owner: zkAddress as string, limit: 50 });
+        runId = [...owned.objects]
+          .filter((o) => o.type?.startsWith(typePrefix))
+          .sort((a, b) => Number(b.version) - Number(a.version))[0]?.objectId;
       }
+      if (!runId) throw new Error("开局交易已上链，但没读到本次 RunMap，请稍后重试");
+      const object = await grpcClient.getObject({ objectId: runId, include: { json: true } });
+      const fields = object.object.json as { seed?: string | number } | null;
+      const seed = fields?.seed !== undefined ? Number(BigInt(fields.seed) & 0xffffffffn) : Date.now();
+      setChainRunId(runId);
       setChainActionCursor(0);
       setRun(startRun(classId, dungeon, seed, forgeBonus()));
       setScreen("run");
