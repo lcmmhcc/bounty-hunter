@@ -427,6 +427,32 @@ Move 单测新增 `floor_generator_matches_ts_parity_digest`（12/12 通过）�
 > 说明：链上楼层是靠 planner 按链上状态推进的，回放的是「攻击/技能/喝药」而不是玩家长按的逐条操作；
 > 真正逐条回放仍受限于本地与链上两套战斗 RNG（见 §7）。
 
+## 6.12 装备进局 + RunMap 字段打包（2026-11-29）
+
+`RunMap` 原本正好 32 个字段（VM 上限），无法再加装备。这轮先压缩再加：
+
+- `phase / boss_arena / elite_arena / passive_used / pending_talent` 合并成一个 `flags: u8`（位标记），对外仍然有 `status()/boss_arena()/elite_arena()/pending_talent()` 访问器；
+- 新增 `loadout: u16`，每个槽位一个 nibble 记录 `item + 1`（0 表示空槽）。
+
+装备接入（对应 `NFT_ITEM_DESIGN` §4.1 / C41）：
+
+```move
+start_run_with_equipment(class, target_dungeon, items: vector<Equipment>, random, ctx)
+```
+
+- 最多 3 件，按值传入即证明所有权；
+- 应用与 `TurnGame.forgeBonus` 一致的加成（灰烬之刃 +6 攻；潮汐之刺 +4 攻 +2 魔；铁誓 +18 生命 +5 物抗；深渊之皮 +8 魔抗；死星 +4 魔）；
+- NFT 立刻 `give_back` 还给玩家，`RunMap` 只留 `loadout`；
+- 暴击类加成链上没有对应字段，暂不生效（已在注释里写明）。
+
+验证：
+
+- `sui move test` **13/13**，新增用例断言 `atk 23 / max_hp 154 / loadout 0x11`，并确认两件 NFT 回到玩家手里；
+- 新包 `0x886730…38ea`（`BadgeRegistry 0x52fd62…c4a1`），发布 digest `8aDUzjCm…`；
+- 浏览器 zkLogin 开局成功，`RunMap` 落在新包上，`flags = 0`、`loadout = 0`、`atk = 17`。
+
+**还没验证**：forge → 带装备开局 → 加成生效的完整链路。需要先用新包跑两局拿 2 枚徽章（6 点）锻一件装备，再开局对比 `atk`。
+
 ## 7. 已知限制
 
 1. **Move 回放仍是 bench 版本**
