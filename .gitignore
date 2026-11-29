@@ -17,3 +17,12 @@ turn-*.png
 prod-*.png
 
 hs-*.png
+
+.sui-local/
+move_b0/
+move_local/
+move_map/
+move_verify/
+move_abyss/
+move_test/
+move_trivial/

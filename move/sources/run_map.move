@@ -82,7 +82,6 @@ public struct RunMap has key {
     floor: u8,
     seed: u64,
     rng: u64,
-    target_dungeon: u8,
     class: u8,
     hp: u64,
     max_hp: u64,
@@ -110,7 +109,6 @@ public struct RunMap has key {
     phase: u8, // 0 explore, 1 victory, 2 defeat
     boss_arena: bool,
     elite_arena: bool,
-    actions_hash: vector<u8>,
 }
 
 public struct FloorStarted has copy, drop {
@@ -149,8 +147,7 @@ fun new_run(class: u8, target_dungeon: u8, seed: u64, ctx: &mut TxContext): RunM
         floor: 1,
         seed,
         rng: floor_seed(seed, 1),
-        target_dungeon,
-        class,
+        class: class + target_dungeon * 16,
         hp,
         max_hp: hp,
         mp,
@@ -177,7 +174,6 @@ fun new_run(class: u8, target_dungeon: u8, seed: u64, ctx: &mut TxContext): RunM
         phase: STATUS_ACTIVE,
         boss_arena: false,
         elite_arena: false,
-        actions_hash: vector[],
     };
     create_tiles(&mut run, 1);
     run
@@ -446,7 +442,7 @@ fun attack(run: &mut RunMap, target: u8) {
 }
 
 fun skill(run: &mut RunMap, target: u8, index: u64) {
-    let (mp, mult, magic) = skill_stats(run.class, index);
+    let (mp, mult, magic) = skill_stats(run.class % 16, index);
     assert!(run.mp >= mp, ENoMp);
     assert!(vector::borrow(&run.monsters, target as u64).alive, EDeadTarget);
     let m = vector::borrow_mut(&mut run.monsters, target as u64);
