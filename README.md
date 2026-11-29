@@ -24,7 +24,8 @@
 | 本地模拟 | ✅ `npm run sim`：20 层 victory，745 步 |
 | Move 合约 | ✅ `run.move` 单层骨架 + `run_map.move` 5×6 地图回放 + `badge/equipment`；单元测试 15/15 |
 | zkLogin | ✅ Google zkLogin + Enoki + Sui gRPC；生产站已验证 |
-| Testnet 链路 | ✅ `start_run` + 20 次楼层交易，共 21 笔；最终 `floor=20, status=1` |
+| Testnet 链路 | ✅ 旧包 `start_run` + 20 次楼层交易，共 21 笔；最终 `floor=20, status=1` |
+| Devnet 真实回放 | ✅ `run_map` 已发布；`start_run` + 真实 `complete_floor_parts` 成功，链上已到 floor 3 |
 | 真实 Move 回放 | 🚧 当前提交 `bench_complete_floor`，尚未回放本地真实 actions；每层新 seed 已回写本地地图；手动提交后不会重复扣一笔 |
 | NFT/forge 前端 | 🚧 Move 已在 Devnet 实测；前端 forge 仍以本地属性加成为主 |
 
