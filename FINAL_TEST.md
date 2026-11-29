@@ -481,6 +481,28 @@ start_run_with_equipment3(class, dungeon, a, b, c, random, ctx)
 **仍未做**：新包上的真机装备验证——需要先在新包跑两局拿 2 枚徽章（6 点）锻一件装备，
 再开局对比 `atk`。上一包锻造出的 Equipment 属于旧类型，跨包不能用。
 
+## 6.14 新包装备链路真机验收（2026-11-29）
+
+在 `0x686f2f04…2e20` 上补齐了「forge → 带装备开局 → 加成生效」的完整验证：
+
+1. 跑两局拿徽章（不同 Boss，绕过 `(player, boss, season)` 去重）：
+   - dungeon 0：run `0x6fc3e555…`，victory，badge `0xaca1f677…`
+   - dungeon 2：run `0x848be451…`，victory，badge `0xce268a53…`
+2. 两枚徽章（6 点）锻造武器槽 0 号：
+   ```text
+   forge digest brhfanWfoxE3Kfyz9rPN5Vo3hVovGyN6EErThASY57Y
+   Equipment   0xe7b5734e247d39ce8bd9c3ec1b8d5a106e4c657a65a2b2c24afe1059e7e1433f
+   ```
+3. 用该装备开局：
+   ```text
+   start digest 9sRf9qvnkC4A6AY5X7SB9Qv3kuvDmZwPrDnehN2zYKak
+   RunMap       0x431b0ef65d1a7cd5b87703c82a9611b931f9bcfad7d427e38192d5060ef44be9
+   atk 23   max_hp 136   hp 136   loadout 1   floor 1
+   equipment returned: true
+   ```
+
+`atk` 从基础 17 变成 23，正是「灰烬之刃 +6」；`loadout = 1` 表示槽 0 装了 0 号模板；NFT 开局后仍在玩家手里（`give_back` 生效）。
+
 ## 7. 已知限制
 
 1. **Move 回放仍是 bench 版本**
