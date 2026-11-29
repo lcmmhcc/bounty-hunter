@@ -1,8 +1,10 @@
 // Copyright (c) Abyss Bounty
-// Full 5x6 map state + deterministic action replay (first implementation pass).
+// Full 5x6 map state + deterministic action replay.
 //
-// This module is intentionally self-contained so the old benchmark `run` module
-// keeps working while the real replay engine is brought online.
+// The client (`src/game/turn.ts`) is the rule engine; this module is its on-chain
+// mirror. Every random draw has to happen in the same order on both sides, so a
+// floor replays to the same state from the same seed and action list. The draw
+// table lives in MOVE_REPLAY_ARCHITECTURE §6.2 — read it before touching a rule.
 
 module bounty_hunter::run_map;
 
@@ -19,6 +21,11 @@ const BOSS_BADGE_KIND: u16 = 3;
 const TILE_COUNT: u64 = 30;
 const MONSTER_COUNT: u64 = 4;
 const MAX_ACTIONS: u64 = 1024;
+
+// Class ids, in the order `CLASSES` lists them in the client.
+const CLASS_BLADE: u8 = 0;
+const CLASS_RANGER: u8 = 1;
+const CLASS_WARLOCK: u8 = 2;
 
 const STATUS_ACTIVE: u8 = 0;
 const STATUS_FINISHED: u8 = 1;
@@ -52,6 +59,31 @@ const ACTION_ITEM: u8 = 4;
 const ACTION_DESCEND: u8 = 5;
 const ACTION_TALENT: u8 = 6;
 const ACTION_SHOP: u8 = 7;
+// Selection is not a turn: it only records which monster a later scroll or
+// self-targeted skill refers to. The client sends it when the target dies,
+// because the chain clears `selected` on a kill while the UI keeps showing it.
+const ACTION_SELECT: u8 = 8;
+
+// `item` value 0 is the potion; values 1..N index the scroll bar.
+const ITEM_POTION: u64 = 0;
+
+// Talent card ids. The first six are base cards, the last three upgrade their
+// base card, which is why the pool is three cards deep at every pick.
+const TALENT_POWER: u8 = 0;
+const TALENT_VITALITY: u8 = 1;
+const TALENT_FOCUS: u8 = 2;
+const TALENT_GUARD: u8 = 3;
+const TALENT_PRECISION: u8 = 4;
+const TALENT_ALCHEMY: u8 = 5;
+const TALENT_POWER2: u8 = 6;
+const TALENT_VITALITY2: u8 = 7;
+const TALENT_FOCUS2: u8 = 8;
+const TALENT_COUNT: u8 = 9;
+
+// Temporary gear: four slots, two templates each, drawn off the run rng when an
+// elite or boss dies. `gear` stores template + 1 so 0 means "empty slot".
+
+const SHOP_PRICE: u64 = 18;
 
 const EInvalidAction: u64 = 1;
 const EInvalidTile: u64 = 2;
@@ -64,6 +96,11 @@ const EWrongPlayer: u64 = 8;
 const EFinished: u64 = 9;
 const ETooManyActions: u64 = 10;
 const EBlocked: u64 = 12;
+const ENoItem: u64 = 13;
+const ENoGold: u64 = 14;
+const EBagFull: u64 = 15;
+const EAlreadyBought: u64 = 16;
+const ETalentUnavailable: u64 = 17;
 
 public struct Action has copy, drop, store {
     kind: u8,
@@ -133,6 +170,11 @@ public struct RunMap has key {
     shop_bought: vector<u8>,
     loadout: u16,
     boss_affixes: u16,
+    // Appended when the combat rng was ported; base stats are in `class_stats`.
+    heat: u8,
+    crit: u64,
+    gear: u32,
+    basic_count: u8,
 }
 
 public struct FloorStarted has copy, drop {
@@ -225,7 +267,7 @@ fun new_run_checked(class: u8, target_dungeon: u8, seed: u64, ctx: &mut TxContex
 
 /// Mirrors the forged-equipment bonuses in `TurnGame.forgeBonus`; crit has no
 /// RunMap field, so a crit-only trinket contributes nothing on chain.
-fun gear_bonus(slot: u8, item: u8): (u64, u64, u64, u64, u64) {
+fun equipment_bonus(slot: u8, item: u8): (u64, u64, u64, u64, u64) {
     if (slot == 0 && item == 0) (6, 0, 0, 0, 0)
     else if (slot == 0 && item == 1) (4, 2, 0, 0, 0)
     else if (slot == 1 && item == 0) (0, 0, 18, 5, 0)
@@ -234,10 +276,10 @@ fun gear_bonus(slot: u8, item: u8): (u64, u64, u64, u64, u64) {
     else (0, 0, 0, 0, 0)
 }
 
-fun apply_equipment(run: &mut RunMap, item_nft: Equipment, ctx: &mut TxContext) {
+fun apply_equipment(run: &mut RunMap, item_nft: Equipment, _ctx: &mut TxContext) {
     let slot = equipment::slot(&item_nft);
     let item = equipment::item(&item_nft);
-    let (atk, mag, hp, pr, mr) = gear_bonus(slot, item);
+    let (atk, mag, hp, pr, mr) = equipment_bonus(slot, item);
     run.atk = run.atk + atk;
     run.mag = run.mag + mag;
     run.max_hp = run.max_hp + hp;
@@ -246,7 +288,7 @@ fun apply_equipment(run: &mut RunMap, item_nft: Equipment, ctx: &mut TxContext) 
     run.magic_res = run.magic_res + mr;
     let shift: u8 = slot * 4;
     run.loadout = run.loadout | ((((item as u16) + 1) << shift));
-    equipment::give_back(item_nft, tx_context::sender(ctx));
+    equipment::give_back(item_nft, tx_context::sender(_ctx));
 }
 
 public fun start_run_with_seed(class: u8, target_dungeon: u8, seed: u64, ctx: &mut TxContext) {
@@ -257,14 +299,17 @@ public fun start_run_with_seed(class: u8, target_dungeon: u8, seed: u64, ctx: &m
 }
 
 fun new_run(class: u8, target_dungeon: u8, seed: u64, ctx: &mut TxContext): RunMap {
-    let (hp, mp, atk, mag, phys_res, magic_res) = class_stats(class);
+    let (hp, mp, atk, mag, phys_res, magic_res, crit) = class_stats(class);
     // Two distinct affixes from the eight in BOSS_ENCOUNTERS, drawn off a separate
     // stream so floor generation stays byte-identical to the TS parity digest.
     let affix_rng = floor_seed(seed, 201);
     let a0 = (affix_rng % 8) as u8;
     let mut a1 = ((affix_rng / 8) % 8) as u8;
     while (a1 == a0) { a1 = (a1 + 1) % 8; };
-    let affixes = ((1 as u16) << (a0 as u8)) | ((1 as u16) << (a1 as u8));
+    let one: u16 = 1;
+    let low: u16 = one << (a0 as u8);
+    let high: u16 = one << (a1 as u8);
+    let affixes: u16 = low | high;
     let mut run = RunMap {
         id: object::new(ctx),
         player: tx_context::sender(ctx),
@@ -296,15 +341,20 @@ fun new_run(class: u8, target_dungeon: u8, seed: u64, ctx: &mut TxContext): RunM
         shop_bought: vector[],
         loadout: 0,
         boss_affixes: affixes,
+        heat: 0,
+        crit,
+        gear: 0,
+        basic_count: 0,
     };
     create_tiles(&mut run, 1);
     run
 }
 
-fun class_stats(class: u8): (u64, u64, u64, u64, u64, u64) {
-    if (class == 0) { (136, 32, 17, 8, 10, 5) }
-    else if (class == 1) { (110, 38, 14, 10, 6, 5) }
-    else { (106, 66, 12, 18, 4, 10) }
+/// Base stats including crit in basis points, matching `CLASSES` in `turn.ts`.
+fun class_stats(class: u8): (u64, u64, u64, u64, u64, u64, u64) {
+    if (class == 0) { (136, 32, 17, 8, 10, 5, 800) }
+    else if (class == 1) { (110, 38, 14, 10, 6, 5, 2000) }
+    else { (106, 66, 12, 18, 4, 10, 1000) }
 }
 
 // LCG matching the TypeScript engine.
@@ -333,6 +383,12 @@ fun floor_seed(seed: u64, floor: u8): u64 {
 }
 
 fun create_tiles(run: &mut RunMap, floor: u8) {
+    // The layout is drawn from the run's own rng, not from a private stream: the
+    // client generates the floor with `seed`, and replaying the generation with
+    // the run rng is what makes both engines agree on every block. It also means
+    // no roll is skipped between the previous floor's last action and the first
+    // action of this one.
+    run.rng = floor_seed(run.seed, floor);
     run.tiles = vector[];
     run.monsters = vector[];
     run.selected = 255;
@@ -462,6 +518,34 @@ fun has_revealed_neighbor(run: &RunMap, idx: u64): bool {
     false
 }
 
+/// Debug: the first revealed tile holding a living monster beside `idx`, or 255.
+#[test_only]
+public fun blocking_tile_for_testing(run: &RunMap, idx: u64): u64 {
+    let x = idx % 5;
+    let y = idx / 5;
+    let mut i: u64 = 0;
+    let mlen = monster_len(run);
+    while (i < mlen) {
+        let m = vector::borrow(&run.monsters, i);
+        if (m.alive) {
+            let mut t: u64 = 0;
+            while (t < TILE_COUNT) {
+                let tile = vector::borrow(&run.tiles, t);
+                if (tile.revealed && tile.monster == (i as u8)) {
+                    let tx = t % 5;
+                    let ty = t / 5;
+                    let dx = if (x > tx) x - tx else tx - x;
+                    let dy = if (y > ty) y - ty else ty - y;
+                    if ((if (dx > dy) dx else dy) == 1) return t;
+                };
+                t = t + 1;
+            };
+        };
+        i = i + 1;
+    };
+    255
+}
+
 fun is_blocked(run: &RunMap, idx: u64): bool {
     let x = idx % 5;
     let y = idx / 5;
@@ -505,153 +589,65 @@ fun reveal(run: &mut RunMap, idx: u64) {
         m.next_turn = (run.turns as u8) + m.interval;
     } else if (tile.kind == TILE_CHEST) {
         run.gold = run.gold + tile.gold;
-        if (next_u32(run) % 100 < 35) run.potions = run.potions + 1;
-        if (vector::length(&run.scrolls) < 4 && next_u32(run) % 100 < 45) {
-            let scroll = (next_u32(run) % 4) as u8;
-            vector::push_back(&mut run.scrolls, scroll);
+        // Chest draws: the potion chance, then the scroll chance and index. The
+        // chance is drawn even when the scroll bar is full, exactly like the client.
+        if (pick(run, 10000) < 3500) run.potions = run.potions + 1;
+        if (pick(run, 10000) < 4500 && (vector::length(&run.scrolls) as u64) < 4) {
+            let scroll = pick(run, 4);
+            vector::push_back(&mut run.scrolls, (scroll as u8));
         };
         set_tile_kind(run, idx, TILE_EMPTY);
     } else if (tile.kind == TILE_EGG) {
         run.gold = run.gold + tile.gold;
-        if (next_u32(run) % 100 < 50) run.mp = min(run.max_mp, run.mp + 4);
-        if (vector::length(&run.scrolls) < 4 && next_u32(run) % 100 < 50) {
-            let scroll = (next_u32(run) % 4) as u8;
-            vector::push_back(&mut run.scrolls, scroll);
+        if (pick(run, 10000) < 5000) {
+            let gain = pick(run, 4);
+            run.mp = min(run.max_mp, run.mp + gain);
+        };
+        if (pick(run, 10000) < 5000 && (vector::length(&run.scrolls) as u64) < 4) {
+            let scroll = pick(run, 4);
+            vector::push_back(&mut run.scrolls, (scroll as u8));
         };
         set_tile_kind(run, idx, TILE_EMPTY);
     };
     advance_turn(run);
 }
 
+/// End-of-action upkeep. Order matters on both sides: burn ticks, then the world
+/// acts (ranged / elite / boss), then the warlock's passive regeneration.
 fun advance_turn(run: &mut RunMap) {
+    if (has_flag(run, FLAG_VICTORY) || has_flag(run, FLAG_DEFEAT)) return;
     run.turns = run.turns + 1;
-    let mut i: u64 = 0;
+    if (run.class % 16 == CLASS_WARLOCK) run.mp = min(run.max_mp, run.mp + 1);
+    // 焚魂: each stack burns 6% of the monster's max HP at the end of the turn.
+    let mut i = 0;
     let mlen = monster_len(run);
     while (i < mlen) {
-        let m = vector::borrow_mut(&mut run.monsters, i);
-        if (m.alive && m.active) {
-            if (m.stunned > 0) { m.stunned = m.stunned - 1; }
-            else if (m.interval > 0 && run.turns % (m.interval as u64) == 0) {
-                let dmg = damage(m.atk, if (m.attack_type == 1) run.magic_res else run.phys_res);
-                run.hp = if (dmg >= run.hp) 0 else run.hp - dmg;
-            };
+        let m = vector::borrow(&run.monsters, i);
+        if (m.burn > 0 && m.alive) {
+            let amount = m.max_hp * 6 / 100;
+            let m = vector::borrow_mut(&mut run.monsters, i);
+            m.hp = if (amount >= m.hp) 0 else m.hp - amount;
+            m.burn = m.burn - 1;
+            if (m.hp == 0) kill_monster(run, (i as u8));
         };
         i = i + 1;
     };
-    if (run.hp == 0) run.flags = run.flags | FLAG_DEFEAT;
-}
-
-fun attack(run: &mut RunMap, target: u8) {
-    assert!((target as u64) < monster_len(run), EInvalidTarget);
-    assert!(vector::borrow(&run.monsters, target as u64).alive, EDeadTarget);
-    let roll = next_u32(run);
-    let m = vector::borrow_mut(&mut run.monsters, target as u64);
-    let raw = run.atk + roll % 6;
-    let dmg = damage(raw, m.phys_res);
-    if (dmg >= m.hp) {
-        m.hp = 0;
-        m.alive = false;
-        run.kills = run.kills + 1;
-        run.floor_kills = run.floor_kills + 1;
-        if (m.has_key) run.keys = run.keys + 1;
-    } else {
-        m.hp = m.hp - dmg;
-        let mut counter = 8 + roll % 4;
-        if ((run.boss_affixes & (1 << AFFIX_COUNTER)) != 0) {
-            counter = counter * 110 / 100; // 反击强化：反击伤害 +10%
+    i = 0;
+    while (i < mlen) {
+        let m = vector::borrow(&run.monsters, i);
+        if (m.alive && m.active && m.kind != 0 && run.turns >= (m.next_turn as u64)) {
+            let kind = m.kind;
+            let atk = m.atk;
+            let attack_type = m.attack_type;
+            let special = kind == 3 && run.turns % 3 == 0;
+            let raw = if (special) 21 else 11;
+            damage_player(run, atk * raw, attack_type);
+            let gap: u8 = if (kind == 3) 3 else 2;
+            vector::borrow_mut(&mut run.monsters, i).next_turn = (run.turns as u8) + gap;
+            if (has_flag(run, FLAG_DEFEAT)) return;
         };
-        let dealt = damage(counter, run.phys_res);
-        run.hp = if (dealt >= run.hp) 0 else run.hp - dealt;
+        i = i + 1;
     };
-    advance_turn(run);
-}
-
-fun skill(run: &mut RunMap, target: u8, index: u64) {
-    let (mp, mult, magic) = skill_stats(run.class % 16, index);
-    assert!(run.mp >= mp, ENoMp);
-    assert!(vector::borrow(&run.monsters, target as u64).alive, EDeadTarget);
-    let m = vector::borrow_mut(&mut run.monsters, target as u64);
-    run.mp = run.mp - mp;
-    let raw = (if (magic) run.mag else run.atk) * mult;
-    let res = if (magic) m.magic_res else m.phys_res;
-    let dmg = damage(raw, res);
-    if (dmg >= m.hp) {
-        m.hp = 0;
-        m.alive = false;
-        run.kills = run.kills + 1;
-        run.floor_kills = run.floor_kills + 1;
-        if (m.has_key) run.keys = run.keys + 1;
-    } else { m.hp = m.hp - dmg; };
-    advance_turn(run);
-}
-
-fun skill_stats(class: u8, index: u64): (u64, u64, bool) {
-    if (class == 0 && index == 0) { (12, 22, false) }
-    else if (class == 0) { (8, 10, false) }
-    else if (class == 1 && index == 0) { (10, 18, false) }
-    else if (class == 1) { (16, 12, false) }
-    else if (index == 0) { (12, 22, true) }
-    else { (12, 12, true) }
-}
-
-fun use_item(run: &mut RunMap, value: u64) {
-    if (value == 0) {
-        assert!(run.potions > 0, EInvalidAction);
-        run.potions = run.potions - 1;
-        run.hp = min(run.max_hp, run.hp + run.max_hp * heal_pct(run, 45) / 100);
-    } else if (value == 2) {
-        run.shield = run.shield + run.max_hp * 25 / 100;
-    } else {
-        let idx = value - 1;
-        assert!(idx < vector::length(&run.scrolls), EInvalidAction);
-        let scroll = *vector::borrow(&run.scrolls, idx);
-        let (mp, mult, kind) = scroll_stats(scroll);
-        assert!(run.mp >= mp, ENoMp);
-        run.mp = run.mp - mp;
-        vector::remove(&mut run.scrolls, idx);
-        if (kind == 2) {
-            run.hp = min(run.max_hp, run.hp + run.max_hp * heal_pct(run, mult) / 100);
-        } else if (kind == 3) {
-            run.shield = run.shield + run.max_hp * mult / 100;
-        } else {
-            assert!((run.selected as u64) < monster_len(run), EInvalidTarget);
-            let m = vector::borrow_mut(&mut run.monsters, run.selected as u64);
-            assert!(m.alive, EDeadTarget);
-            let dmg = damage(run.mag * mult / 100, m.magic_res);
-            if (dmg >= m.hp) {
-                m.hp = 0; m.alive = false; run.kills = run.kills + 1; run.floor_kills = run.floor_kills + 1;
-                if (m.has_key) run.keys = run.keys + 1;
-            } else { m.hp = m.hp - dmg; };
-            if (scroll == 1) { m.stunned = 1; };
-        };
-    };
-    advance_turn(run);
-}
-
-fun scroll_stats(scroll: u8): (u64, u64, u8) {
-    if (scroll == 0) { (6, 160, 1) }
-    else if (scroll == 1) { (6, 120, 1) }
-    else if (scroll == 2) { (4, 35, 2) }
-    else { (4, 25, 3) }
-}
-
-fun use_talent(run: &mut RunMap, talent: u8) {
-    assert!(has_flag(run, FLAG_PENDING_TALENT), EInvalidAction);
-    run.flags = run.flags & (255 ^ FLAG_PENDING_TALENT);
-    vector::push_back(&mut run.talents, talent);
-    if (talent == 0) { run.atk = run.atk + 2; run.mag = run.mag + 2; }
-    else if (talent == 1) { run.max_hp = run.max_hp + 18; run.hp = min(run.max_hp, run.hp + 18); }
-    else { run.max_mp = run.max_mp + 10; run.mp = min(run.max_mp, run.mp + 10); };
-}
-
-fun shop_buy(run: &mut RunMap, index: u8) {
-    assert!(index < 3, EInvalidAction);
-    assert!(run.gold >= 18, EInvalidAction);
-    assert!(vector::length(&run.scrolls) < 4, EInvalidAction);
-    run.gold = run.gold - 18;
-    vector::push_back(&mut run.scrolls, (index + run.floor) % 4);
-    vector::push_back(&mut run.shop_bought, index);
-    advance_turn(run);
 }
 
 fun enter_floor(run: &mut RunMap, floor: u8) {
@@ -664,9 +660,12 @@ fun enter_floor(run: &mut RunMap, floor: u8) {
     else { create_tiles(run, floor); }
 }
 
+/// The floor-10 arena: one elite that attacks every third turn, full-ish heal.
 fun create_elite_arena(run: &mut RunMap) {
     run.tiles = vector[];
     run.monsters = vector[];
+    run.hp = min(run.max_hp, run.hp + (run.max_hp * 25) / 100);
+    run.potions = run.potions + 1;
     let hp = 180;
     vector::push_back(&mut run.monsters, Monster {
         hp, max_hp: hp, atk: 28, phys_res: 35, magic_res: 15, kind: 2,
@@ -675,16 +674,21 @@ fun create_elite_arena(run: &mut RunMap) {
     });
     run.selected = 0;
     run.floor_kills = 0;
+    event::emit(FloorStarted { run_id: object::id(run), floor: run.floor, seed: run.seed });
 }
 
+/// The boss floor: one target at full health. The elemental affix reshapes its
+/// resistance profile; other affixes act elsewhere.
 fun create_boss_arena(run: &mut RunMap) {
     run.tiles = vector[];
     run.monsters = vector[];
-    let element: u16 = 1 << AFFIX_ELEMENT;
-    let mut phys = 25;
-    let mut magic = 20;
+    run.hp = run.max_hp;
+    run.potions = run.potions + 1;
+    let one: u16 = 1;
+    let element: u16 = one << AFFIX_ELEMENT;
+    let mut phys: u64 = 25;
+    let mut magic: u64 = 20;
     if ((run.boss_affixes & element) != 0) {
-        // 元素亲和：物抗 +15%、魔抗 -10%
         phys = phys + 15;
         magic = magic - 10;
     };
@@ -696,33 +700,360 @@ fun create_boss_arena(run: &mut RunMap) {
     });
     run.selected = 0;
     run.floor_kills = 0;
+    event::emit(FloorStarted { run_id: object::id(run), floor: run.floor, seed: run.seed });
 }
 
+// ---------------------------------------------------------------------------
+// Random streams
+// ---------------------------------------------------------------------------
 
-#[allow(lint(public_random))]
-public fun complete_floor_parts(
-    run: &mut RunMap,
-    kinds: vector<u8>,
-    targets: vector<u8>,
-    values: vector<u64>,
-    random: &Random,
-    ctx: &mut TxContext,
-) {
-    apply_parts(run, kinds, targets, values, false, ctx);
-    finish_floor(run, random::new_generator(random, ctx).generate_u64(), ctx);
+/// `pick_bps` is the one comparison the client and the chain share for chances:
+/// the roll is 0..9999 and the threshold is the percentage in basis points.
+fun pick_bps(run: &mut RunMap, bps: u64): bool {
+    assert!(bps <= 10000, EInvalidAction);
+    (pick(run, 10000) < bps)
 }
 
-#[allow(lint(public_random))]
-public fun complete_floor_parts_safe(
-    run: &mut RunMap,
-    kinds: vector<u8>,
-    targets: vector<u8>,
-    values: vector<u64>,
-    random: &Random,
-    ctx: &mut TxContext,
-) {
-    apply_parts(run, kinds, targets, values, true, ctx);
-    finish_floor(run, random::new_generator(random, ctx).generate_u64(), ctx);
+// ---------------------------------------------------------------------------
+// Player damage / healing
+// ---------------------------------------------------------------------------
+
+/// Damage to the player. Shield absorbs first; the blade passive is checked after,
+/// so a hit that reaches 0 kills the player before any shield can appear.
+fun damage_player(run: &mut RunMap, raw: u64, attack_type: u8) {
+    let res = if (attack_type == 1) run.magic_res else run.phys_res;
+    let mut dmg = damage(raw, min(res, 100));
+    if (run.shield > 0) {
+        let absorbed = min(run.shield, dmg);
+        run.shield = run.shield - absorbed;
+        dmg = dmg - absorbed;
+    };
+    run.hp = if (dmg >= run.hp) 0 else run.hp - dmg;
+    if (run.hp == 0) {
+        set_flag(run, FLAG_DEFEAT, true);
+        return
+    };
+    if (run.class % 16 == CLASS_BLADE && !has_flag(run, FLAG_PASSIVE_USED) && run.hp * 100 < run.max_hp * 35) {
+        set_flag(run, FLAG_PASSIVE_USED, true);
+        run.shield = run.shield + run.max_hp * 25 / 100;
+    };
+}
+
+/// 炼金配比：药剂与治疗卷轴效果提升（每级 +10%）。
+fun potion_scale(run: &RunMap): u64 {
+    let mut level: u64 = 0;
+    let mut i = 0;
+    let count = vector::length(&run.talents);
+    while (i < count) {
+        let card = *vector::borrow(&run.talents, i);
+        if (card == TALENT_ALCHEMY) level = level + 1;
+        i = i + 1;
+    };
+    100 + level * 10
+}
+
+fun heal_player(run: &mut RunMap, pct: u64) {
+    let amount = run.max_hp * heal_pct(run, pct) / 100 * potion_scale(run) / 100;
+    run.hp = min(run.max_hp, run.hp + amount);
+}
+
+// ---------------------------------------------------------------------------
+// Monster side
+// ---------------------------------------------------------------------------
+
+/// Player damage against one monster. Draws: the crit roll, then the loot stream
+/// if the hit kills. A killing attempt never draws a counter roll — see `attack`.
+fun player_hit(run: &mut RunMap, target: u8, raw: u64, magic: bool, crit_bps: u64) {
+    let crit = pick_bps(run, crit_bps);
+    let (hp, res) = {
+        let m = vector::borrow(&run.monsters, target as u64);
+        (m.hp, if (magic) m.magic_res else m.phys_res)
+    };
+    let dmg = damage(if (crit) raw * 180 / 100 else raw, min(res, 100));
+    if (crit) run.heat = if (run.heat == 255) 255 else run.heat + 1;
+    if (dmg >= hp) {
+        kill_monster(run, target);
+    } else {
+        vector::borrow_mut(&mut run.monsters, target as u64).hp = hp - dmg;
+    };
+}
+
+/// Every kill goes through here: key, gold, loot, then the perfect-clear bonus.
+fun kill_monster(run: &mut RunMap, target: u8) {
+    let (kind, has_key) = {
+        let m = vector::borrow(&run.monsters, target as u64);
+        (m.kind, m.has_key)
+    };
+    {
+        let m = vector::borrow_mut(&mut run.monsters, target as u64);
+        m.alive = false;
+        m.hp = 0;
+    };
+    run.kills = run.kills + 1;
+    run.floor_kills = run.floor_kills + 1;
+    if (run.selected == target) run.selected = 255;
+    if (has_key) run.keys = run.keys + 1;
+    run.gold = run.gold + 8 + (run.floor as u64);
+    if (kind == 2 || kind == 3) drop_gear(run);
+    if (kind == 3) run.gold = run.gold + 10 + (run.floor as u64);
+    let mut any_alive = false;
+    let mut i = 0;
+    let count = monster_len(run);
+    while (i < count) {
+        if (vector::borrow(&run.monsters, i).alive) any_alive = true;
+        i = i + 1;
+    };
+    if (!any_alive) perfect_clear(run);
+}
+
+/// All monsters on the floor are dead. The boss floor is the win condition, not a
+/// clear bonus; everywhere else the reward is gold and health.
+fun perfect_clear(run: &mut RunMap) {
+    if (has_flag(run, FLAG_BOSS)) {
+        set_flag(run, FLAG_VICTORY, true);
+        return
+    };
+    run.gold = run.gold + 20 + (run.floor as u64) * 2;
+    run.hp = min(run.max_hp, run.hp + run.max_hp * 10 / 100);
+}
+
+/// Elite/boss loot. The drop stream is part of the replay contract: clear the crit
+/// counter, roll the slot, roll the template, then roll the scroll chance.
+fun drop_gear(run: &mut RunMap) {
+    run.heat = 0;
+    // Three slots: weapon, armor, trinket.
+    let slot = (pick(run, 3) as u8);
+    let shift = (slot as u8) * 8;
+    let byte_mask: u32 = 255;
+    let mask: u32 = byte_mask << shift;
+    if ((run.gear & mask) == 0) {
+        let id = (pick(run, 2) as u8);
+        run.gear = run.gear | (((id as u32) + 1) << shift);
+        apply_gear(run, slot, id);
+    };
+    if (pick(run, 10000) < 5000 && (vector::length(&run.scrolls) as u64) < 4) {
+        let scroll = pick(run, 4);
+        vector::push_back(&mut run.scrolls, (scroll as u8));
+    };
+}
+
+/// Temporary gear templates, 2 per slot; the ids match `GEAR` in `turn.ts`.
+fun gear_bonus(slot: u8, id: u8): (u64, u64, u64, u64, u64, u64, u64) {
+    if (slot == 0 && id == 0) (3, 0, 0, 0, 0, 0, 0)            // 锈蚀短刃
+    else if (slot == 0 && id == 1) (5, 0, 0, 0, 0, 0, 200)     // 余烬锋刃
+    else if (slot == 1 && id == 0) (0, 0, 10, 3, 0, 0, 0)      // 拼接甲片
+    else if (slot == 1 && id == 1) (0, 0, 0, 0, 4, 0, 0)       // 影纹斗篷
+    else if (slot == 2 && id == 0) (0, 0, 0, 0, 0, 0, 300)     // 骨制护符
+    else if (slot == 2 && id == 1) (0, 3, 0, 0, 0, 4, 0)       // 微光法珠
+    else (0, 0, 0, 0, 0, 0, 0)
+}
+
+fun apply_gear(run: &mut RunMap, slot: u8, id: u8) {
+    let (atk, mag, hp, phys, magic, max_mp, crit) = gear_bonus(slot, id);
+    run.atk = run.atk + atk;
+    run.mag = run.mag + mag;
+    run.max_hp = run.max_hp + hp;
+    run.hp = if (hp > 0) run.hp + hp else run.hp;
+    run.phys_res = run.phys_res + phys;
+    run.magic_res = run.magic_res + magic;
+    run.max_mp = run.max_mp + max_mp;
+    run.mp = if (max_mp > 0) min(run.max_mp, run.mp + max_mp) else run.mp;
+    run.crit = run.crit + crit;
+}
+
+// ---------------------------------------------------------------------------
+// Talents
+// ---------------------------------------------------------------------------
+
+fun talent_level(run: &RunMap, base: u8): u64 {
+    let mut level: u64 = 0;
+    let mut i = 0;
+    let count = vector::length(&run.talents);
+    while (i < count) {
+        let card = *vector::borrow(&run.talents, i);
+        if (card == base) level = level + 1;
+        i = i + 1;
+    };
+    level
+}
+
+/// Card ids the player may still take: unpicked base cards, plus the upgrade of a
+/// base card once it has been taken. There are always at least three until the
+/// sixth pick, which is why every pick offers three cards (DESIGN_CONFLICTS C6).
+fun talent_pool(run: &RunMap): vector<u8> {
+    let mut pool = vector[];
+    let mut i: u8 = 0;
+    while (i < 6) {
+        if (talent_level(run, i) == 0) vector::push_back(&mut pool, i);
+        i = i + 1;
+    };
+    let mut j: u8 = 0;
+    while (j < 3) {
+        if (talent_level(run, j) > 0) vector::push_back(&mut pool, (j + 6));
+        j = j + 1;
+    };
+    pool
+}
+
+fun apply_talent(run: &mut RunMap, card: u8) {
+    assert!(card < TALENT_COUNT, ETalentUnavailable);
+    assert!(vector::contains(&talent_pool(run), &card), ETalentUnavailable);
+    vector::push_back(&mut run.talents, card);
+    if (card == TALENT_POWER) { run.atk = run.atk + 2; run.mag = run.mag + 2; }
+    else if (card == TALENT_VITALITY) { run.max_hp = run.max_hp + 18; run.hp = min(run.max_hp, run.hp + 18); }
+    else if (card == TALENT_FOCUS) { run.max_mp = run.max_mp + 10; run.mp = min(run.max_mp, run.mp + 10); }
+    else if (card == TALENT_GUARD) { run.phys_res = run.phys_res + 3; run.magic_res = run.magic_res + 3; }
+    else if (card == TALENT_PRECISION) { run.crit = run.crit + 400; }
+    else if (card == TALENT_POWER2) { run.atk = run.atk + 1; run.mag = run.mag + 1; }
+    else if (card == TALENT_VITALITY2) { run.max_hp = run.max_hp + 10; run.hp = min(run.max_hp, run.hp + 10); }
+    else if (card == TALENT_FOCUS2) { run.max_mp = run.max_mp + 6; run.mp = min(run.max_mp, run.mp + 6); };
+    // `alchemy` only changes the heal scale, which reads the card list.
+}
+
+// ---------------------------------------------------------------------------
+// Actions
+// ---------------------------------------------------------------------------
+
+fun attack(run: &mut RunMap, target: u8) {
+    assert!((target as u64) < monster_len(run), EInvalidTarget);
+    assert!(vector::borrow(&run.monsters, target as u64).alive, EDeadTarget);
+    let roll = next_u32(run);
+    run.basic_count = if (run.basic_count == 255) 255 else run.basic_count + 1;
+    let crit_bps = run.crit;
+    let ranger_crit = run.class % 16 == CLASS_RANGER && run.basic_count % 3 == 0;
+    let _crit = if (ranger_crit) true else pick_bps(run, crit_bps);
+    let (hp, res) = {
+        let m = vector::borrow(&run.monsters, target as u64);
+        (m.hp, m.phys_res)
+    };
+    let base = run.atk;
+    let dmg = damage(if (_crit) base * 180 / 100 else base, min(res, 100));
+    if (_crit) run.heat = if (run.heat == 255) 255 else run.heat + 1;
+    let killed = dmg >= hp;
+    if (killed) {
+        kill_monster(run, target);
+    } else {
+        vector::borrow_mut(&mut run.monsters, target as u64).hp = hp - dmg;
+        // Counter: base 8, +1 per recent crit, jittered by the same `roll`, and
+        // scaled by the boss affix.
+        let mut counter = 8 + (run.heat as u64) + (roll % 4);
+        if ((run.boss_affixes & (1 << AFFIX_COUNTER)) != 0) counter = counter * 110 / 100;
+        damage_player(run, counter, 0);
+    };
+    advance_turn(run);
+}
+
+fun skill(run: &mut RunMap, target: u8, index: u64) {
+    let class = run.class % 16;
+    let (cost, mult, magic) = skill_stats(class, index);
+    assert!(run.mp >= cost, ENoMp);
+    assert!((target as u64) < monster_len(run), EInvalidTarget);
+    assert!(vector::borrow(&run.monsters, target as u64).alive, EDeadTarget);
+    let crit_bps = run.crit;
+    run.mp = run.mp - cost;
+    let raw = (if (magic) run.mag else run.atk) * mult / 10;
+    player_hit(run, target, raw, magic, crit_bps);
+    // 焚魂 burns over time; 冰封 / 盾击 stun the next action.
+    if (class == CLASS_WARLOCK && index == 0 && vector::borrow(&run.monsters, target as u64).alive) {
+        set_burn(run, target);
+    } else if ((class == CLASS_WARLOCK || class == CLASS_BLADE) && index == 1 && vector::borrow(&run.monsters, target as u64).alive) {
+        stun(run, target);
+    };
+    if (class == CLASS_WARLOCK) run.shield = run.shield + run.max_hp * 10 / 100;
+    advance_turn(run);
+}
+
+fun stun(run: &mut RunMap, target: u8) {
+    let m = vector::borrow_mut(&mut run.monsters, target as u64);
+    m.stunned = if (m.stunned < 1) 1 else m.stunned;
+}
+
+/// 焚魂 stacks on the monster (`Monster.burn`), which is where the pre-port chain
+/// code already kept it, so no RunMap field is needed.
+fun set_burn(run: &mut RunMap, target: u8) {
+    vector::borrow_mut(&mut run.monsters, target as u64).burn = 3;
+}
+
+/// (mp cost, multiplier in tenths, magic) per class and skill slot.
+fun skill_stats(class: u8, index: u64): (u64, u64, bool) {
+    if (class == 0 && index == 0) { (12, 22, false) }
+    else if (class == 0) { (8, 10, false) }
+    else if (class == 1 && index == 0) { (10, 18, false) }
+    else if (class == 1) { (16, 12, false) }
+    else if (index == 0) { (12, 22, true) }
+    else { (12, 12, true) }
+}
+
+fun use_item(run: &mut RunMap, value: u64) {
+    if (value == ITEM_POTION) {
+        assert!(run.potions > 0, ENoItem);
+        run.potions = run.potions - 1;
+        heal_player(run, 45);
+    } else {
+        let idx = value - 1;
+        assert!(idx < (vector::length(&run.scrolls) as u64), ENoItem);
+        let scroll = *vector::borrow(&run.scrolls, idx);
+        let (cost, mult, kind) = scroll_stats(scroll);
+        // The scroll leaves the bar before its effect resolves, even when the cast
+        // fails on MP; keeping it would let the client re-click forever.
+        vector::remove(&mut run.scrolls, idx);
+        assert!(run.mp >= cost, ENoMp);
+        run.mp = run.mp - cost;
+        if (kind == 2) {
+            heal_player(run, mult);
+        } else if (kind == 3) {
+            run.shield = run.shield + run.max_hp * mult / 100;
+        } else {
+            let target = run.selected;
+            assert!((target as u64) < monster_len(run), EInvalidTarget);
+            assert!(vector::borrow(&run.monsters, target as u64).alive, EDeadTarget);
+            // Scroll damage never crits, but the draw still happens.
+            let power = run.mag;
+            player_hit(run, target, power * mult / 100, true, 0);
+            if (scroll == 1) stun(run, target);
+            if (scroll == 0 && target < (monster_len(run) as u8)) {
+                // 火球：命中后附加最大生命 6% 的真实伤害。
+                let m = vector::borrow(&run.monsters, target as u64);
+                let burn = run.max_hp * 6 / 100;
+                if (m.alive) {
+                    if (burn >= m.hp) { kill_monster(run, target); }
+                    else { vector::borrow_mut(&mut run.monsters, target as u64).hp = m.hp - burn; };
+                };
+            };
+        };
+    };
+    advance_turn(run);
+}
+
+/// (mp cost, multiplier in percent, 1 damage / 2 heal / 3 shield)
+fun scroll_stats(scroll: u8): (u64, u64, u8) {
+    if (scroll == 0) { (6, 160, 1) }
+    else if (scroll == 1) { (6, 120, 1) }
+    else if (scroll == 2) { (4, 35, 2) }
+    else { (4, 25, 3) }
+}
+
+fun use_talent(run: &mut RunMap, talent: u8) {
+    assert!(has_flag(run, FLAG_PENDING_TALENT), EInvalidAction);
+    apply_talent(run, talent);
+    set_flag(run, FLAG_PENDING_TALENT, false);
+}
+
+/// Selection is not a turn: it records which monster a later scroll or
+/// self-targeted skill refers to. The client sends it when the aim changes.
+fun select_target(run: &mut RunMap, target: u8) {
+    assert!((target as u64) < monster_len(run), EInvalidTarget);
+    run.selected = target;
+}
+
+fun shop_buy(run: &mut RunMap, index: u8) {
+    assert!(index < 3, EInvalidAction);
+    assert!(run.gold >= SHOP_PRICE, ENoGold);
+    assert!(!vector::contains(&run.shop_bought, &index), EAlreadyBought);
+    assert!((vector::length(&run.scrolls) as u64) < 4, EBagFull);
+    run.gold = run.gold - SHOP_PRICE;
+    vector::push_back(&mut run.scrolls, (index + run.floor) % 4);
+    vector::push_back(&mut run.shop_bought, index);
 }
 
 /// One of the three replay segments of a floor. Segments carry no seed: the floor
@@ -732,19 +1063,9 @@ public fun complete_floor_part(
     kinds: vector<u8>,
     targets: vector<u8>,
     values: vector<u64>,
-    ctx: &mut TxContext,
+    ctx: &TxContext,
 ) {
-    apply_parts(run, kinds, targets, values, false, ctx);
-}
-
-public fun complete_floor_part_safe(
-    run: &mut RunMap,
-    kinds: vector<u8>,
-    targets: vector<u8>,
-    values: vector<u64>,
-    ctx: &mut TxContext,
-) {
-    apply_parts(run, kinds, targets, values, true, ctx);
+    apply_parts(run, kinds, targets, values, ctx);
 }
 
 #[allow(lint(public_random))]
@@ -753,15 +1074,19 @@ public fun complete_floor_finish(run: &mut RunMap, random: &Random, ctx: &mut Tx
     finish_floor(run, next_seed, ctx);
 }
 
+/// A whole floor in one call; the client uses the three-part form to stay under
+/// the transaction size limits, but the replay is identical.
 #[allow(lint(public_random))]
 public fun complete_floor(run: &mut RunMap, actions: vector<Action>, random: &Random, ctx: &mut TxContext) {
     let next_seed = random::new_generator(random, ctx).generate_u64();
-    complete_floor_internal(run, actions, next_seed, ctx, false);
+    apply_actions(run, actions, ctx);
+    finish_floor(run, next_seed, ctx);
 }
 
-/// Apply one segment of a floor's replay. A floor is submitted as three segments
-/// plus `complete_floor_finish`, so a long action list never has to fit one call.
-fun apply_actions(run: &mut RunMap, actions: vector<Action>, safe: bool, ctx: &TxContext) {
+/// Apply one segment of a floor's replay. Every action must be the one the player
+/// actually took: unlike the removed `_safe` variants there is no "skip dead
+/// monsters" fallback, because skipping would fork the rng and the state.
+fun apply_actions(run: &mut RunMap, actions: vector<Action>, ctx: &TxContext) {
     assert!(run.player == tx_context::sender(ctx), EWrongPlayer);
     assert!(!has_flag(run, FLAG_VICTORY) && !has_flag(run, FLAG_DEFEAT), EFinished);
     assert!(vector::length(&actions) <= MAX_ACTIONS, ETooManyActions);
@@ -770,24 +1095,41 @@ fun apply_actions(run: &mut RunMap, actions: vector<Action>, safe: bool, ctx: &T
     while (i < vector::length(&actions)) {
         let a = actions[i];
         if (a.kind == ACTION_REVEAL) { reveal(run, a.target as u64); }
-        else if (a.kind == ACTION_ATTACK) {
-            let t = a.target as u64;
-            if (!safe || (t < monster_len(run) && vector::borrow(&run.monsters, t).alive)) {
-                attack(run, a.target);
-            };
-        }
+        else if (a.kind == ACTION_ATTACK) { attack(run, a.target); }
         else if (a.kind == ACTION_SKILL) { skill(run, a.target, a.value); }
         else if (a.kind == ACTION_ITEM) { use_item(run, a.value); }
         else if (a.kind == ACTION_TALENT) { use_talent(run, a.target); }
         else if (a.kind == ACTION_SHOP) { shop_buy(run, a.target); }
-        else if (a.kind == ACTION_DESCEND) { /* validated after clear */ }
+        else if (a.kind == ACTION_SELECT) { select_target(run, a.target); }
+        else if (a.kind == ACTION_DESCEND) { descend(run); }
         else { abort EInvalidAction };
         assert!(run.hp > 0, EPlayerDead);
         i = i + 1;
     };
 }
 
-fun apply_parts(run: &mut RunMap, kinds: vector<u8>, targets: vector<u8>, values: vector<u64>, safe: bool, ctx: &TxContext) {
+/// `descend` is validated, not executed: the floor only moves in `finish_floor`,
+/// which is where the next seed exists. The player may only take the stairs once
+/// the floor is clear and the stairs are on screen and unsealed.
+fun descend(run: &RunMap) {
+    let required = if (has_flag(run, FLAG_ELITE) || has_flag(run, FLAG_BOSS)) 1 else MONSTER_COUNT;
+    assert!(run.floor_kills == required, ENotCleared);
+    if (!has_flag(run, FLAG_ELITE) && !has_flag(run, FLAG_BOSS)) {
+        assert!(run.stairs_revealed(), ENotCleared);
+    };
+}
+
+fun stairs_revealed(run: &RunMap): bool {
+    let mut i = 0;
+    while (i < TILE_COUNT) {
+        let t = vector::borrow(&run.tiles, i);
+        if (t.kind == TILE_STAIRS && t.revealed && !is_blocked(run, i)) return true;
+        i = i + 1;
+    };
+    false
+}
+
+fun apply_parts(run: &mut RunMap, kinds: vector<u8>, targets: vector<u8>, values: vector<u64>, ctx: &TxContext) {
     let len = vector::length(&kinds);
     assert!(len == vector::length(&targets) && len == vector::length(&values), EInvalidAction);
     let mut actions = vector[];
@@ -800,7 +1142,7 @@ fun apply_parts(run: &mut RunMap, kinds: vector<u8>, targets: vector<u8>, values
         });
         i = i + 1;
     };
-    apply_actions(run, actions, safe, ctx);
+    apply_actions(run, actions, ctx);
 }
 
 /// Close the floor: verify it is cleared, emit the event and roll the next one.
@@ -808,6 +1150,7 @@ fun finish_floor(run: &mut RunMap, next_seed: u64, ctx: &TxContext) {
     assert!(run.player == tx_context::sender(ctx), EWrongPlayer);
     let required = if (has_flag(run, FLAG_ELITE) || has_flag(run, FLAG_BOSS)) 1 else MONSTER_COUNT;
     assert!(run.floor_kills == required, ENotCleared);
+    assert!(!has_flag(run, FLAG_DEFEAT), EPlayerDead);
     event::emit(FloorCompleted {
         run_id: object::id(run),
         floor: run.floor,
@@ -824,25 +1167,24 @@ fun finish_floor(run: &mut RunMap, next_seed: u64, ctx: &TxContext) {
         run.floor = run.floor + 1;
         run.seed = next_seed;
         run.rng = floor_seed(next_seed, run.floor);
-        run.mp = min(run.max_mp, run.mp + 5);
+        run.player_hp_heal();
         run.keys = 0;
+        run.shield = 0;
+        run.heat = 0;
+        run.basic_count = 0;
         run.shop_bought = vector[];
         let next_talent = run.floor == 3 || run.floor == 6 || run.floor == 9
             || run.floor == 12 || run.floor == 15 || run.floor == 18;
         set_flag(run, FLAG_PENDING_TALENT, next_talent);
-        run.player_hp_heal();
         let next_floor = run.floor;
         enter_floor(run, next_floor);
     };
 }
 
-fun complete_floor_internal(run: &mut RunMap, actions: vector<Action>, next_seed: u64, ctx: &TxContext, safe: bool) {
-    apply_actions(run, actions, safe, ctx);
-    finish_floor(run, next_seed, ctx);
-}
-
+/// Between-floor growth. `pct` is the heal as a percentage of max HP before the
+/// corrosion affix, which applies to every heal.
 fun player_hp_heal(run: &mut RunMap) {
-    run.hp = min(run.max_hp, run.hp + run.max_hp * 28 / 100);
+    run.hp = min(run.max_hp, run.hp + run.max_hp * heal_pct(run, 28) / 100);
     run.max_hp = run.max_hp + 6;
     run.max_mp = run.max_mp + 2;
     run.atk = run.atk + 2;
@@ -874,6 +1216,7 @@ public fun monster(run: &RunMap, idx: u64): Monster { *vector::borrow(&run.monst
 public fun monster_kind(run: &RunMap, idx: u64): u8 { vector::borrow(&run.monsters, idx).kind }
 public fun elite_arena(run: &RunMap): bool { has_flag(run, FLAG_ELITE) }
 public fun boss_arena(run: &RunMap): bool { has_flag(run, FLAG_BOSS) }
+#[allow(lint(unused_object_with_fields))]
 public fun tile_count(_run: &RunMap): u64 { TILE_COUNT }
 public fun tile_revealed(run: &RunMap, idx: u64): bool { vector::borrow(&run.tiles, idx).revealed }
 public fun monster_count(run: &RunMap): u64 { monster_len(run) }
@@ -896,6 +1239,41 @@ public fun loadout(run: &RunMap): u16 { run.loadout }
 public fun boss_affixes(run: &RunMap): u16 { run.boss_affixes }
 public fun atk(run: &RunMap): u64 { run.atk }
 public fun max_hp(run: &RunMap): u64 { run.max_hp }
+public fun max_mp(run: &RunMap): u64 { run.max_mp }
+public fun mag(run: &RunMap): u64 { run.mag }
+public fun phys_res(run: &RunMap): u64 { run.phys_res }
+public fun magic_res(run: &RunMap): u64 { run.magic_res }
+public fun gold(run: &RunMap): u64 { run.gold }
+public fun potions(run: &RunMap): u64 { run.potions }
+public fun shield(run: &RunMap): u64 { run.shield }
+public fun turns(run: &RunMap): u64 { run.turns }
+public fun rng(run: &RunMap): u64 { run.rng }
+public fun crit(run: &RunMap): u64 { run.crit }
+public fun heat(run: &RunMap): u8 { run.heat }
+public fun gear(run: &RunMap): u32 { run.gear }
+public fun basic_count(run: &RunMap): u8 { run.basic_count }
+public fun selected(run: &RunMap): u8 { run.selected }
+public fun scroll_at(run: &RunMap, idx: u64): u8 { *vector::borrow(&run.scrolls, idx) }
+public fun talent_at(run: &RunMap, idx: u64): u8 { *vector::borrow(&run.talents, idx) }
+public fun talent_count(run: &RunMap): u64 { vector::length(&run.talents) }
+public fun talent_pool_ids(run: &RunMap): vector<u8> { talent_pool(run) }
+public fun monster_hp(run: &RunMap, idx: u64): u64 { vector::borrow(&run.monsters, idx).hp }
+public fun monster_max_hp(run: &RunMap, idx: u64): u64 { vector::borrow(&run.monsters, idx).max_hp }
+public fun monster_phys_res(run: &RunMap, idx: u64): u64 { vector::borrow(&run.monsters, idx).phys_res }
+public fun monster_magic_res(run: &RunMap, idx: u64): u64 { vector::borrow(&run.monsters, idx).magic_res }
+public fun monster_counter_rate(run: &RunMap, idx: u64): u64 { vector::borrow(&run.monsters, idx).counter_rate }
+public fun monster_attack_type(run: &RunMap, idx: u64): u8 { vector::borrow(&run.monsters, idx).attack_type }
+public fun monster_atk(run: &RunMap, idx: u64): u64 { vector::borrow(&run.monsters, idx).atk }
+public fun monster_alive(run: &RunMap, idx: u64): bool { vector::borrow(&run.monsters, idx).alive }
+public fun monster_burn(run: &RunMap, idx: u64): u8 { vector::borrow(&run.monsters, idx).burn }
+public fun monster_stunned(run: &RunMap, idx: u64): u8 { vector::borrow(&run.monsters, idx).stunned }
+public fun monster_interval(run: &RunMap, idx: u64): u8 { vector::borrow(&run.monsters, idx).interval }
+public fun monster_next_turn(run: &RunMap, idx: u64): u8 { vector::borrow(&run.monsters, idx).next_turn }
+public fun monster_has_key(run: &RunMap, idx: u64): bool { vector::borrow(&run.monsters, idx).has_key }
+public fun monster_max_hp_field(run: &RunMap, idx: u64): u64 { vector::borrow(&run.monsters, idx).max_hp }
+public fun tile_kind(run: &RunMap, idx: u64): u8 { vector::borrow(&run.tiles, idx).kind }
+public fun tile_monster(run: &RunMap, idx: u64): u8 { vector::borrow(&run.tiles, idx).monster }
+public fun tile_gold(run: &RunMap, idx: u64): u64 { vector::borrow(&run.tiles, idx).gold }
 
 #[test_only]
 public fun new_run_for_testing(class: u8, target_dungeon: u8, seed: u64, ctx: &mut TxContext): RunMap {
@@ -923,8 +1301,17 @@ public fun finish_run(run: RunMap, registry: &mut BadgeRegistry, clock: &Clock, 
 
 #[test_only]
 public fun complete_floor_for_testing(run: &mut RunMap, actions: vector<Action>, next_seed: u64, ctx: &mut TxContext) {
-    complete_floor_internal(run, actions, next_seed, ctx, false);
+    apply_actions(run, actions, ctx);
+    finish_floor(run, next_seed, ctx);
 }
+
+/// Apply one replay segment without touching the seed; the parity test splits a
+/// floor across three of these to mirror the client's PTB.
+#[test_only]
+public fun complete_floor_part_for_testing(run: &mut RunMap, kinds: vector<u8>, targets: vector<u8>, values: vector<u64>, ctx: &TxContext) {
+    apply_parts(run, kinds, targets, values, ctx);
+}
+
 
 #[test_only]
 public fun complete_floor_finish_for_testing(run: &mut RunMap, next_seed: u64, ctx: &mut TxContext) {
@@ -968,6 +1355,15 @@ public fun floor_digest_for_testing(run: &RunMap): u64 {
         j = j + 1;
     };
     h
+}
+
+#[test_only]
+public fun can_reveal_for_testing(run: &RunMap, idx: u64): bool { can_reveal(run, idx) }
+
+/// Debug: which monster sits on the revealed `tile` (255 when none).
+#[test_only]
+public fun monster_at_for_testing(run: &RunMap, tile: u64): u64 {
+    (vector::borrow(&run.tiles, tile).monster as u64)
 }
 
 #[test_only]

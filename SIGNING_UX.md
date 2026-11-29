@@ -1,8 +1,9 @@
 # 签名 / Session Key 方案
 
-> 目标：20 层一局 21 笔交易，不想让玩家点 21 次钱包。
-> 结论：Sui 没有“通用钱包 session key”标准；可行路线是 zkLogin 临时密钥，或自建链上 Smart Account + Session Key。
-> 两者都不是“零成本自动签名”。
+> 目标：20 层一局 22 次签名（`start_run` + 20 层 + `finish_run`），不想让玩家点 22 次钱包。
+> **现状：已采用方案 A（zkLogin + Enoki）**，链路已在 Testnet 实测；第 7 节保留为决策记录。
+> 结论：Sui 没有"通用钱包 session key"标准；可行路线是 zkLogin 临时密钥，或自建链上 Smart Account + Session Key。
+> 两者都不是"零成本自动签名"。
 
 ---
 
@@ -11,7 +12,7 @@
 - Sui 的交易必须由 sender 的私钥签名。
 - 普通钱包不会把私钥交给 dApp；每笔交易都要用户确认。
 - “Agent 自动签”= 把热私钥放在客户端；能自动签，但也能被盗。
-- 自动签名只解决弹窗，不解决 gas；21 笔 gas 仍在。
+- 自动签名只解决弹窗，不解决 gas；22 次签名对应的 gas 仍在。
 
 ---
 
@@ -38,7 +39,7 @@ Sui 的 zkLogin 本身就用 **ephemeral key pair**：
 - ephemeral key 在客户端，仍是热密钥；
 - 需要 scope/过期/登出/撤销。
 
-适合：接受一个认证/证明服务，换取 21 笔无弹窗。
+适合：接受一个认证/证明服务，换取 22 次无弹窗签名。
 
 ---
 
@@ -65,7 +66,7 @@ Sui 的 zkLogin 本身就用 **ephemeral key pair**：
 - 交易 sender 仍是 SessionKey 地址，gas 要它出；
 - `Run` 是 owned object，SessionKey 不能直接改主账户拥有的对象；
 - 资产托管/提取/撤销/重放保护/审计；
-- 21 笔仍要签，只是自动签。
+- 签名次数不变（22 次），只是改成自动签。
 
 适合：绝对不能有认证服务、且愿意投入合约审计。
 
@@ -108,7 +109,7 @@ Sui 的 zkLogin 本身就用 **ephemeral key pair**：
 用 **zkLogin ephemeral key**：
 
 - 一次 OAuth；
-- 一局 21 笔自动签；
+- 一局 22 次自动签；
 - 可加 gas sponsorship；
 - 开发量最小、体验最好。
 
@@ -122,7 +123,7 @@ Sui 的 zkLogin 本身就用 **ephemeral key pair**：
 ### 第一版最稳
 先不做自动签：
 
-- 桌面端 21 次签名可接受；
+- 桌面端 22 次签名可接受；
 - 移动端再上 zkLogin；
 - 不要用“AI agent 拿主私钥”这种方案。
 
@@ -134,5 +135,5 @@ Sui 的 zkLogin 本身就用 **ephemeral key pair**：
   - zkLogin：需要认证/prover 服务；
   - Smart Account：需要复杂合约和审计；
   - 第三方 SDK：需要信任/兼容性。
-- 如果目标是“一局只登录一次、21 笔不弹窗”，**zkLogin 是 Sui 上最现实的路线**。
+- 如果目标是“一局只登录一次、22 次签名不弹窗”，**zkLogin 是 Sui 上最现实的路线**。
 - 如果目标是“完全无后端”，**Smart Account + Session Key** 可行，但工作量和风险都高。

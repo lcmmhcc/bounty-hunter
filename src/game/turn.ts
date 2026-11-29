@@ -1,4 +1,4 @@
-import { genFloor, TILE_CHEST, TILE_EGG, TILE_START, TILE_STAIRS } from "./moveMap";
+import { genFloor, TILE_CHEST, TILE_EGG, TILE_START, TILE_STAIRS, type MoveMonster } from "./moveMap";
 import type { ClassId, Glyph } from "./types";
 
 export type DungeonId = "abyss" | "stone" | "pirate";
@@ -20,18 +20,31 @@ export interface TempGear {
   atk?: number;
   mag?: number;
   hp?: number;
-  crit?: number;
   physRes?: number;
   magicRes?: number;
+  maxMp?: number;
+  /** Crit in basis points. */
+  crit: number;
 }
 
-export const TEMP_GEAR: TempGear[] = [
-  { id: "rusty-blade", name: "锈蚀短刃", slot: "weapon", desc: "攻击 +3", atk: 3 },
-  { id: "ember-edge", name: "余烬锋刃", slot: "weapon", desc: "攻击 +5，暴击 +2%", atk: 5, crit: 0.02 },
-  { id: "scrap-plate", name: "拼接甲片", slot: "armor", desc: "最大生命 +10，物抗 +3%", hp: 10, physRes: 3 },
-  { id: "shadow-cloak", name: "影纹斗篷", slot: "armor", desc: "魔抗 +4%", magicRes: 4 },
-  { id: "bone-charm", name: "骨制护符", slot: "trinket", desc: "暴击 +3%", crit: 0.03 },
-  { id: "mana-orb", name: "微光法珠", slot: "trinket", desc: "魔力 +3，最大魔力 +4", mag: 3 },
+/**
+ * Temporary gear, two templates per slot. The pair is positional: `applyGear`
+ * reads `TEMP_GEAR[slot][template]` and stores `template + 1` in `player.gear`, so
+ * 0 means "slot empty". `run_map::drop_gear` rolls the same slot and template.
+ */
+export const TEMP_GEAR: TempGear[][] = [
+  [
+    { id: "rusty-blade", name: "锈蚀短刃", slot: "weapon", desc: "攻击 +3", atk: 3, crit: 0 },
+    { id: "ember-edge", name: "余烬锋刃", slot: "weapon", desc: "攻击 +5，暴击 +2%", atk: 5, crit: 200 },
+  ],
+  [
+    { id: "scrap-plate", name: "拼接甲片", slot: "armor", desc: "最大生命 +10，物抗 +3%", hp: 10, physRes: 3, crit: 0 },
+    { id: "shadow-cloak", name: "影纹斗篷", slot: "armor", desc: "魔抗 +4%", magicRes: 4, crit: 0 },
+  ],
+  [
+    { id: "bone-charm", name: "骨制护符", slot: "trinket", desc: "暴击 +3%", crit: 300 },
+    { id: "mana-orb", name: "微光法珠", slot: "trinket", desc: "魔力 +3，最大魔力 +4", mag: 3, maxMp: 4, crit: 0 },
+  ],
 ];
 
 export interface TurnSkill {
@@ -57,6 +70,7 @@ export interface TurnClass {
   mp: number;
   atk: number;
   mag: number;
+  /** Crit chance in basis points; shares the unit with `RunMap.crit`. */
   crit: number;
   physRes: number;
   magicRes: number;
@@ -81,7 +95,7 @@ export interface TurnMonster {
   attackType: DamageType;
   hasKey: boolean;
   stunned: number;
-  controlImmuneUntil: number;
+  /** 焚魂 stacks; each tick is 6% of the monster's max HP. */
   burn: number;
   active: boolean;
   alive: boolean;
@@ -117,42 +131,47 @@ export const SCROLLS: Record<ScrollId, ScrollDef> = {
   ward: { id: "ward", name: "护盾卷轴", desc: "获得 25% 最大生命护盾。", kind: "shield", mult: 0.25, mp: 4, damageType: "true" },
 };
 
+/**
+ * Six base cards plus three upgrades. The pool never runs dry: by the sixth pick
+ * there are always at least three legal options (unpicked base cards or upgrades
+ * of cards already taken), which is what C6 settles.
+ */
 export interface TalentEffect {
   atk?: number;
   mag?: number;
   maxHp?: number;
   maxMp?: number;
+  /** Crit in basis points, same unit as `RunMap.crit`. */
   crit?: number;
   physRes?: number;
   magicRes?: number;
-  potionPct?: number;
 }
 
 export interface TalentDef {
   id: TalentId;
   name: string;
   desc: string;
-  /** Upgrade cards only apply on top of the base card named here. */
+  /** The card id on chain (`run_map::TALENT_*`). */
+  index: number;
+  /** Upgrade cards only appear once the base card named here has been taken. */
   upgradeOf?: TalentId;
   effect: TalentEffect;
 }
 
-/**
- * Six base cards plus three upgrades. The pool never runs dry: by the sixth pick
- * there are always at least three legal options (unpicked base cards or
- * not-yet-maxed upgrades), which is what C6 settles.
- */
 export const TALENTS: Record<TalentId, TalentDef> = {
-  power: { id: "power", name: "猎杀本能", desc: "攻击 +2，魔力 +2。", effect: { atk: 2, mag: 2 } },
-  vitality: { id: "vitality", name: "深渊体魄", desc: "最大生命 +18，并回复等量生命。", effect: { maxHp: 18 } },
-  focus: { id: "focus", name: "灵能回路", desc: "最大魔力 +10，并回复等量魔力。", effect: { maxMp: 10 } },
-  guard: { id: "guard", name: "守势训练", desc: "物抗 +3%，魔抗 +3%。", effect: { physRes: 3, magicRes: 3 } },
-  precision: { id: "precision", name: "致命直觉", desc: "暴击 +4%。", effect: { crit: 4 } },
-  alchemy: { id: "alchemy", name: "炼金配比", desc: "药剂与治疗卷轴效果 +10%。", effect: { potionPct: 10 } },
-  power2: { id: "power2", name: "猎杀本能·精", desc: "猎杀本能再 +1 攻 +1 魔。", upgradeOf: "power", effect: { atk: 1, mag: 1 } },
-  vitality2: { id: "vitality2", name: "深渊体魄·精", desc: "深渊体魄再 +10 最大生命。", upgradeOf: "vitality", effect: { maxHp: 10 } },
-  focus2: { id: "focus2", name: "灵能回路·精", desc: "灵能回路再 +6 最大魔力。", upgradeOf: "focus", effect: { maxMp: 6 } },
+  power: { id: "power", index: 0, name: "猎杀本能", desc: "攻击 +2，魔力 +2。", effect: { atk: 2, mag: 2 } },
+  vitality: { id: "vitality", index: 1, name: "深渊体魄", desc: "最大生命 +18，并回复等量生命。", effect: { maxHp: 18 } },
+  focus: { id: "focus", index: 2, name: "灵能回路", desc: "最大魔力 +10，并回复等量魔力。", effect: { maxMp: 10 } },
+  guard: { id: "guard", index: 3, name: "守势训练", desc: "物抗 +3%，魔抗 +3%。", effect: { physRes: 3, magicRes: 3 } },
+  precision: { id: "precision", index: 4, name: "致命直觉", desc: "暴击 +4%。", effect: { crit: 400 } },
+  alchemy: { id: "alchemy", index: 5, name: "炼金配比", desc: "药剂与治疗卷轴效果 +10%。", effect: {} },
+  power2: { id: "power2", index: 6, name: "猎杀本能·精", desc: "猎杀本能再 +1 攻 +1 魔。", upgradeOf: "power", effect: { atk: 1, mag: 1 } },
+  vitality2: { id: "vitality2", index: 7, name: "深渊体魄·精", desc: "深渊体魄再 +10 最大生命。", upgradeOf: "vitality", effect: { maxHp: 10 } },
+  focus2: { id: "focus2", index: 8, name: "灵能回路·精", desc: "灵能回路再 +6 最大魔力。", upgradeOf: "focus", effect: { maxMp: 6 } },
 };
+
+/** Card id -> card, for replaying a Move action that only carries the id. */
+export const TALENT_BY_INDEX: TalentDef[] = Object.values(TALENTS);
 
 export interface TurnLog {
   id: number;
@@ -168,7 +187,8 @@ export type TurnAction =
   | { kind: "potion" }
   | { kind: "descend" }
   | { kind: "talent"; id: TalentId }
-  | { kind: "shop"; index: number };
+  | { kind: "shop"; index: number }
+  | { kind: "select"; target: string };
 
 export interface TurnPlayer {
   classId: ClassId;
@@ -189,8 +209,9 @@ export interface TurnPlayer {
   basicCount: number;
   passiveUsed: boolean;
   scrolls: ScrollId[];
-  talents: { id: TalentId; level: number }[];
-  gear: Partial<Record<GearSlot, string>>;
+  talents: TalentId[];
+  /** `gear[slot]` is the template id + 1; 0 is an empty slot. */
+  gear: [number, number, number, number];
 }
 
 export interface TurnRun {
@@ -208,12 +229,20 @@ export interface TurnRun {
   bossArena: boolean;
   eliteArena: boolean;
   pendingTalent: boolean;
-  /** The three cards offered while `pendingTalent` is set. */
+  /**
+   * The three cards offered while `pendingTalent` is set. They are not stored
+   * state: `talentOptions` re-derives them from the run rng at the moment the
+   * floor starts, exactly like `run_map` does, so the offer is identical on chain.
+   */
   talentOptions: TalentId[];
   bossAffixes: string[];
   bossVariant: string;
   shopBought: number[];
   actions: TurnAction[];
+  /** Crit counter for the counterattack damage, reset by loot drops. */
+  heat: number;
+  /** Monsters killed during the whole run (`RunMap.kills`). */
+  kills: number;
 }
 
 export const DUNGEONS: Record<DungeonId, { id: DungeonId; name: string; boss: string; desc: string; color: string }> = {
@@ -225,7 +254,7 @@ export const DUNGEONS: Record<DungeonId, { id: DungeonId; name: string; boss: st
 export const CLASSES: Record<ClassId, TurnClass> = {
   blade: {
     id: "blade", name: "铁誓剑士", en: "IRONSWORN", glyph: "sword",
-    tagline: "以血为誓，以剑为墙", hp: 136, mp: 32, atk: 17, mag: 8, crit: 0.08,
+    tagline: "以血为誓，以剑为墙", hp: 136, mp: 32, atk: 17, mag: 8, crit: 800,
     physRes: 10, magicRes: 5,
     passive: "不屈之躯：每层第一次低于 35% 生命时，获得 25% 最大生命护盾。",
     color: "#d8a453",
@@ -236,7 +265,7 @@ export const CLASSES: Record<ClassId, TurnClass> = {
   },
   ranger: {
     id: "ranger", name: "夜行游侠", en: "NIGHTSTALKER", glyph: "bow",
-    tagline: "猎物从不知道箭从何来", hp: 110, mp: 38, atk: 14, mag: 10, crit: 0.2,
+    tagline: "猎物从不知道箭从何来", hp: 110, mp: 38, atk: 14, mag: 10, crit: 2000,
     physRes: 6, magicRes: 5,
     passive: "猎手直觉：每第 3 次普通攻击必定暴击。",
     color: "#6fb2a6",
@@ -247,7 +276,7 @@ export const CLASSES: Record<ClassId, TurnClass> = {
   },
   warlock: {
     id: "warlock", name: "灰烬术士", en: "ASHBOUND", glyph: "staff",
-    tagline: "烧尽一切，包括自己", hp: 106, mp: 66, atk: 12, mag: 18, crit: 0.1,
+    tagline: "烧尽一切，包括自己", hp: 106, mp: 66, atk: 12, mag: 18, crit: 1000,
     physRes: 4, magicRes: 10,
     passive: "余烬回响：每次施放主动技能后获得 10% 最大生命护盾。",
     color: "#a487d8",
@@ -298,12 +327,6 @@ export function rollBossAffixes(seed: number): number[] {
   return [first, second];
 }
 
-const BOSS_STATS: Record<DungeonId, { hp: number; atk: number; physRes: number; magicRes: number; atkType: DamageType; lore: string }> = {
-  abyss: { hp: 520, atk: 34, physRes: 25, magicRes: 20, atkType: "magic", lore: "深渊领主从王座上起身，裂隙在它身后睁开。" },
-  stone: { hp: 620, atk: 38, physRes: 45, magicRes: 0, atkType: "physical", lore: "山岳之母抬手，整座洞窟开始呼吸。" },
-  pirate: { hp: 500, atk: 35, physRes: 15, magicRes: 15, atkType: "physical", lore: "血帆霸主把火药桶踢到你脚边，笑了。" },
-};
-
 function floorSeed(seed: number, floor: number): number {
   let h = (seed ^ Math.imul(floor, 0x9e3779b1)) >>> 0;
   h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
@@ -311,47 +334,68 @@ function floorSeed(seed: number, floor: number): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
+// All in-run randomness runs through this one LCG, in exactly the order
+// `run_map` draws (MOVE_REPLAY_ARCHITECTURE §6.2). A draw added on one side only
+// makes the on-chain replay abort or diverge, which `npm run replay:chain` catches.
 function next(run: TurnRun): number {
   run.rng = (Math.imul(run.rng, 1664525) + 1013904223) >>> 0;
   return run.rng / 4294967296;
 }
 
-function pick<T>(run: TurnRun, list: readonly T[]): T {
-  return list[Math.floor(next(run) * list.length)];
+/**
+ * `pick(10000) < bps`; the chain compares the raw u32 modulo, which is the same
+ * partition for every threshold that is not zero or full.
+ */
+export function rollBps(run: TurnRun, bps: number): boolean {
+  if (bps <= 0) return false;
+  if (bps >= 10000) return true;
+  run.rng = (Math.imul(run.rng, 1664525) + 1013904223) >>> 0;
+  return run.rng % 10000 < bps * 1;
+}
+
+function pick(run: TurnRun, len: number): number {
+  return Math.floor(next(run) * len);
+}
+
+/** `damage(raw, res)` from `run_map`: floored, never below 1. */
+function damage(raw: number, res: number): number {
+  return Math.max(1, Math.floor((raw * (100 - Math.max(0, Math.min(100, res)))) / 100));
 }
 
 export function log(run: TurnRun, text: string, tone: TurnLog["tone"] = "info") {
   run.log = [{ id: run.log.length + 1, text, tone }, ...run.log].slice(0, 40);
 }
 
-function makeMonster(run: TurnRun, kind: MonsterKind, floor: number, index: number, hasKey = false): TurnMonster {
-  const scale = 1 + (floor - 1) * 0.07;
+/**
+ * Stats come straight from `genFloor` (i.e. from `run_map::create_tiles`); the
+ * name and glyph are presentation and the only thing drawn here.
+ */
+function makeMonster(run: TurnRun, stat: MoveMonster, floor: number, index: number, hasKey: boolean, kind: MonsterKind): TurnMonster {
   const elite = kind === "elite";
-  const eliteIndex = Math.floor(next(run) * ELITE_NAMES.length);
-  const name = elite ? ELITE_NAMES[eliteIndex] : NORMAL_NAMES[(floor + index) % NORMAL_NAMES.length];
-  const glyph = elite ? ELITE_GLYPHS[eliteIndex] : NORMAL_GLYPHS[(floor + index) % NORMAL_GLYPHS.length];
-  const hp = Math.round((elite ? 110 : 40 + (floor % 4) * 12) * scale);
+  const eliteIndex = kind === "normal" || kind === "ranged" ? -1 : pick(run, ELITE_NAMES.length);
+  const flavor = kind === "boss" ? -1 : kind === "normal" || kind === "ranged" ? (floor + index) % NORMAL_NAMES.length : eliteIndex;
+  const name = kind === "boss" ? "深渊领主·瓦洛斯" : elite ? `${ELITE_NAMES[flavor]}（精英）` : NORMAL_NAMES[flavor];
+  const glyph: Glyph = kind === "boss" ? "crown" : elite ? ELITE_GLYPHS[flavor] : NORMAL_GLYPHS[flavor];
   return {
     id: `m-${floor}-${index}`,
-    name: elite ? `${name}（精英）` : name,
+    name,
     glyph,
     kind,
-    hp,
-    maxHp: hp,
-    atk: Math.round((elite ? 18 : 12 + floor * 0.7) * scale),
-    physRes: elite ? 35 : (index % 3) * 15,
-    magicRes: elite ? 15 : ((index + 1) % 3) * 15,
-    interval: kind === "ranged" ? 2 : 0,
+    hp: stat.hp,
+    maxHp: stat.maxHp,
+    atk: stat.atk,
+    physRes: stat.physRes,
+    magicRes: stat.magicRes,
+    interval: stat.interval,
     nextTurn: 0,
-    counterRate: elite ? 0.75 : 0.55,
-    attackType: index % 4 === 1 ? "magic" : "physical",
+    counterRate: stat.kind === 2 ? 75 : 55,
+    attackType: stat.attackType === 1 ? "magic" : "physical",
     hasKey,
     stunned: 0,
-    controlImmuneUntil: 0,
     burn: 0,
     active: false,
     alive: true,
-    lore: elite ? "它守着这一层的钥匙。" : "深渊里最常见的东西。",
+    lore: kind === "elite" ? "它守着这一层的钥匙。" : "深渊里最常见的东西。",
   };
 }
 
@@ -362,10 +406,15 @@ const TILE_FLAVOR: Partial<Record<TileKind, string>> = {
   egg: "墙缝里有什么东西在发光。",
 };
 
+/**
+ * Board for a floor. The layout comes from the Move generator, run off the same
+ * rng stream the chain uses (`run_map::create_tiles` reseeds from `(seed, floor)`
+ * and draws from `run.rng`), so tile and monster indices and every later roll
+ * line up.
+ */
 function createTiles(run: TurnRun, floor: number): TurnTile[] {
-  // Layout comes from the Move generator so tile/monster indices mean the same
-  // thing on chain; presentation (flavor, names) stays local.
   const layout = genFloor(run.seed, floor);
+  run.rng = layout.rng;
   const tiles: TurnTile[] = layout.tiles.map((t) => {
     const kind: TileKind = t.kind === TILE_START ? "start"
       : t.kind === TILE_STAIRS ? "stairs"
@@ -387,7 +436,7 @@ function createTiles(run: TurnRun, floor: number): TurnTile[] {
     const tile = tiles.find((t) => layout.tiles[t.index].monster === mt.index);
     if (!tile) continue;
     const kind: MonsterKind = mt.kind === 2 ? "elite" : mt.kind === 1 ? "ranged" : "normal";
-    const monster = makeMonster(run, kind, floor, mt.index, mt.hasKey);
+    const monster = makeMonster(run, mt, floor, mt.index, mt.hasKey, kind);
     run.monsters[monster.id] = monster;
     tile.kind = "monster";
     tile.monsterId = monster.id;
@@ -403,9 +452,8 @@ function createEliteArena(run: TurnRun): void {
   run.monsters = {};
   run.player.hp = Math.min(run.player.maxHp, run.player.hp + Math.round(run.player.maxHp * 0.25));
   run.player.potions += 1;
-  const elite = makeMonster(run, "elite", 10, 0, false);
+  const elite = makeMonster(run, { index: 0, hp: 180, maxHp: 180, atk: 28, physRes: 35, magicRes: 15, kind: 2, hasKey: false, interval: 3, counterRate: 75, attackType: 0 }, 10, 0, false, "elite");
   elite.active = true;
-  elite.interval = 3;
   elite.nextTurn = 3;
   run.monsters[elite.id] = elite;
   run.selectedId = elite.id;
@@ -414,38 +462,27 @@ function createEliteArena(run: TurnRun): void {
 
 function createBossArena(run: TurnRun): void {
   const dungeon = DUNGEONS[run.dungeon];
-  const bossStats = BOSS_STATS[run.dungeon];
   run.bossArena = true;
   run.eliteArena = false;
   run.tiles = [];
   run.monsters = {};
   run.player.hp = run.player.maxHp;
   run.player.potions += 1;
-  const affixIds = run.bossAffixes;
-  const has = (id: string) => affixIds.includes(id);
-  const hp = bossStats.hp;
-  const atk = bossStats.atk;
-  let physRes = bossStats.physRes;
-  let magicRes = bossStats.magicRes;
-  const interval = 3;
-  if (has("element")) {
+  let physRes = 25;
+  let magicRes = 20;
+  if (run.bossAffixes.includes("element")) {
     physRes += 15;
     magicRes -= 10;
   }
   const variants = BOSS_VARIANTS[run.dungeon];
-  run.bossVariant = variants[Math.floor(next(run) * variants.length)].id;
-  const variant = variants.find((v) => v.id === run.bossVariant);
-  const boss: TurnMonster = {
-    id: "boss", name: dungeon.boss, glyph: "crown", kind: "boss",
-    hp, maxHp: hp, atk,
-    physRes, magicRes,
-    interval, nextTurn: interval, counterRate: 1, attackType: bossStats.atkType,
-    hasKey: false, stunned: 0, controlImmuneUntil: 0, burn: 0, active: true, alive: true, lore: bossStats.lore,
-  };
+  run.bossVariant = variants[0].id;
+  const boss = makeMonster(run, { index: 0, hp: 520, maxHp: 520, atk: 34, physRes, magicRes, kind: 3, hasKey: false, interval: 3, counterRate: 100, attackType: 1 }, 20, 0, false, "boss");
+  boss.active = true;
+  boss.nextTurn = 3;
   run.monsters[boss.id] = boss;
   run.selectedId = "boss";
-  const affixNames = BOSS_AFFIXES.filter((a) => has(a.id)).map((a) => a.name).join(" / ");
-  log(run, `${dungeon.boss} 出现在你面前。词条：${affixNames}；技能：${variant?.name ?? "未知"}。`, "epic");
+  const affixNames = BOSS_AFFIXES.filter((a) => run.bossAffixes.includes(a.id)).map((a) => a.name).join(" / ");
+  log(run, `${dungeon.boss} 出现在你面前。词条：${affixNames}；技能：${variants[0].name}。`, "epic");
 }
 
 export interface EquipmentBonus {
@@ -469,7 +506,7 @@ export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()
     player: {
       classId, name: "无名猎人", hp: klass.hp, maxHp: klass.hp, mp: klass.mp, maxMp: klass.mp,
       atk: klass.atk, mag: klass.mag, crit: klass.crit, physRes: klass.physRes, magicRes: klass.magicRes,
-      gold: 40, potions: 3, keys: 0, shield: 0, basicCount: 0, passiveUsed: false, scrolls: [], talents: [], gear: {},
+      gold: 40, potions: 3, keys: 0, shield: 0, basicCount: 0, passiveUsed: false, scrolls: [], talents: [], gear: [0, 0, 0, 0],
     },
     tiles: [],
     monsters: {},
@@ -484,6 +521,8 @@ export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()
     bossVariant: "",
     shopBought: [],
     actions: [],
+    heat: 0,
+    kills: 0,
   };
   run.player.atk += bonus.atk ?? 0;
   run.player.mag += bonus.mag ?? 0;
@@ -502,7 +541,7 @@ export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()
 function clone(run: TurnRun): TurnRun {
   return {
     ...run,
-    player: { ...run.player, scrolls: [...run.player.scrolls], talents: run.player.talents.map((t) => ({ ...t })), gear: { ...run.player.gear } },
+    player: { ...run.player, scrolls: [...run.player.scrolls], talents: [...run.player.talents], gear: [...run.player.gear] as TurnPlayer["gear"] },
     tiles: run.tiles.map((t) => ({ ...t })),
     monsters: Object.fromEntries(Object.entries(run.monsters).map(([id, m]) => [id, { ...m }])),
     log: [...run.log],
@@ -514,12 +553,9 @@ function clone(run: TurnRun): TurnRun {
   };
 }
 
-/** 炼金配比：药剂与治疗卷轴效果提升。 */
+/** 炼金配比：每张炼金卡让药剂与治疗卷轴效果 +10%（`potion_scale` in Move）。 */
 export function potionScale(run: TurnRun): number {
-  const bonus = run.player.talents
-    .filter((t) => t.id === "alchemy")
-    .reduce((sum, t) => sum + (TALENTS.alchemy.effect.potionPct ?? 0) * t.level, 0);
-  return 1 + bonus / 100;
+  return run.player.talents.includes("alchemy") ? 1.1 : 1;
 }
 
 /** 腐蚀领域：本局所有治疗 -20%。 */
@@ -546,109 +582,101 @@ export function canReveal(run: TurnRun, tile: TurnTile): boolean {
   return !isBlocked(run, tile.x, tile.y);
 }
 
-function damagePlayer(run: TurnRun, raw: number, type: DamageType, source: string): boolean {
+function damagePlayer(run: TurnRun, raw: number, type: DamageType): boolean {
   const p = run.player;
   const res = type === "magic" ? p.magicRes : type === "physical" ? p.physRes : 0;
-  let dmg = Math.max(1, Math.round(raw * (1 - res / 100)));
+  let dmg = damage(raw, res);
   if (p.shield > 0) {
     const absorbed = Math.min(p.shield, dmg);
     p.shield -= absorbed;
     dmg -= absorbed;
   }
   p.hp = Math.max(0, p.hp - dmg);
-  log(run, `${source} 造成 ${dmg} 点${type === "magic" ? "魔法" : type === "true" ? "真实" : "物理"}伤害。`, "bad");
-  if (p.classId === "blade" && p.hp > 0 && p.hp < p.maxHp * 0.35 && !p.passiveUsed) {
+  log(run, `造成 ${dmg} 点${type === "magic" ? "魔法" : "物理"}伤害。`, "bad");
+  if (p.hp <= 0) {
+    run.phase = "defeat";
+    return false;
+  }
+  // The blade passive is checked after the killing blow, so it cannot save you.
+  if (p.classId === "blade" && !p.passiveUsed && p.hp * 100 < p.maxHp * 35) {
     p.passiveUsed = true;
     p.shield += Math.round(p.maxHp * 0.25);
     log(run, "不屈之躯触发：获得护盾。", "good");
   }
-  if (p.hp <= 0) run.phase = "defeat";
-  return p.hp > 0;
+  return true;
 }
 
-function monsterAct(run: TurnRun, m: TurnMonster) {
-  if (!m.alive || m.stunned > 0) {
-    if (m.stunned > 0) m.stunned -= 1;
-    return;
-  }
-  if (m.kind === "boss") {
-    const special = run.turn % 3 === 0;
-    let raw = m.atk * (special ? 2.1 : 1.1);
-    if (special && (run.bossVariant === "rift" || run.bossVariant === "quake" || run.bossVariant === "barrage")) raw *= 1.15;
-    damagePlayer(run, raw, m.attackType, `${m.name}${special ? "的特殊技" : "的攻击"}`);
-    log(run, `${m.name} ${special ? "释放特殊技" : "出手"}。`, special ? "epic" : "bad");
-    if (special && run.bossVariant === "drain") {
-      const heal = Math.round(m.maxHp * 0.06);
-      m.hp = Math.min(m.maxHp, m.hp + heal);
-      log(run, `${m.name} 虹吸了 ${heal} 点生命。`, "bad");
-    }
-    if (special && run.bossVariant === "ward") {
-      m.physRes += 5;
-      m.magicRes += 5;
-      log(run, `${m.name} 的岩壁变得更厚。`, "bad");
-    }
-    if (special && run.bossVariant === "powder") {
-      m.burn = 0;
-      run.player.hp = Math.max(0, run.player.hp - 4);
-      log(run, `${m.name} 的火药灼烧了你。`, "bad");
-      if (run.player.hp <= 0) run.phase = "defeat";
-    }
-    m.nextTurn = run.turn + 3;
-  } else if (m.kind === "ranged") {
-    damagePlayer(run, m.atk, m.attackType, `${m.name}的远程攻击`);
-    m.nextTurn = run.turn + 2;
-  }
-}
-
+/** End of an action: burn ticks, then ranged/elite/boss attacks, then passives. */
 function advanceTurn(run: TurnRun) {
   if (run.phase !== "explore") return;
   run.turn += 1;
   if (run.player.classId === "warlock") run.player.mp = Math.min(run.player.maxMp, run.player.mp + 1);
   for (const m of Object.values(run.monsters)) {
-    if (!m.alive || !m.active) continue;
-    if (m.burn > 0) {
-      m.hp = Math.max(0, m.hp - 6);
+    if (m.burn > 0 && m.alive) {
+      const burn = Math.floor((m.maxHp * 6) / 100);
+      m.hp = Math.max(0, m.hp - burn);
       m.burn -= 1;
-      log(run, `${m.name} 受到 6 点灼烧伤害。`, "good");
+      log(run, `${m.name} 受到 ${burn} 点灼烧伤害。`, "good");
       if (m.hp <= 0) killMonster(run, m);
     }
-    if (m.alive && m.kind !== "normal" && run.turn >= m.nextTurn) monsterAct(run, m);
-    if ((run.phase as RunPhase) === "defeat") return;
+    if (!m.alive || !m.active || m.kind === "normal") continue;
+    if (run.turn < m.nextTurn) continue;
+    const special = m.kind === "boss" && run.turn % 3 === 0;
+    const alive = damagePlayer(run, special ? m.atk * 2.1 : m.atk, m.attackType);
+    log(run, `${m.name} ${special ? "释放特殊技" : "出手"}。`, special ? "epic" : "bad");
+    m.nextTurn = run.turn + (m.kind === "boss" ? 3 : 2);
+    if (!alive) return;
   }
 }
 
-function equipGear(run: TurnRun, gear: TempGear): void {
+/**
+ * Apply temporary gear, mirroring `run_map::apply_gear`. Slot and template were
+ * already drawn by the caller, because the draw order is part of the replay.
+ */
+function applyGear(run: TurnRun, slot: number, template: number): void {
+  const gear = TEMP_GEAR[slot][template];
+  if (!gear) return;
   const p = run.player;
-  const old = p.gear[gear.slot] ? TEMP_GEAR.find((g) => g.id === p.gear[gear.slot]) : null;
-  if (old) {
-    p.atk -= old.atk ?? 0;
-    p.mag -= old.mag ?? 0;
-    p.maxHp -= old.hp ?? 0;
-    p.hp = Math.min(p.hp, p.maxHp);
-    p.crit -= old.crit ?? 0;
-    p.physRes -= old.physRes ?? 0;
-    p.magicRes -= old.magicRes ?? 0;
-  }
+  p.gear[slot as 0 | 1 | 2] = template + 1;
   p.atk += gear.atk ?? 0;
   p.mag += gear.mag ?? 0;
   p.maxHp += gear.hp ?? 0;
-  p.hp += gear.hp ?? 0;
-  p.crit += gear.crit ?? 0;
+  if (gear.hp) p.hp += gear.hp;
   p.physRes += gear.physRes ?? 0;
   p.magicRes += gear.magicRes ?? 0;
-  p.gear[gear.slot] = gear.id;
+  if (gear.maxMp) {
+    p.maxMp += gear.maxMp;
+    p.mp = Math.min(p.maxMp, p.mp + gear.maxMp);
+  }
+  p.crit += gear.crit;
   log(run, `装备 ${gear.name}（${gear.desc}）。`, "good");
 }
 
+/** Scroll templates in `run_map::scroll_stats` order; the shop rotates through them. */
+const SCROLL_ORDER: ScrollId[] = ["fire", "frost", "heal", "ward"];
+
+/**
+ * Elite/boss loot, mirroring `run_map::drop_gear`: the counter is reset, then the
+ * slot, the template and the scroll chance are drawn in that order regardless of
+ * whether the slot happens to be full.
+ */
 function dropGear(run: TurnRun): void {
-  const candidates = TEMP_GEAR.filter((gear) => !run.player.gear[gear.slot]);
-  if (!candidates.length) return;
-  equipGear(run, pick(run, candidates));
+  run.heat = 0;
+  const slot = pick(run, 3);
+  if (!run.player.gear[slot]) applyGear(run, slot, pick(run, 2));
+  if (rollBps(run, 5000) && run.player.scrolls.length < 4) {
+    const scroll = pick(run, 4);
+    run.player.scrolls.push(SCROLL_ORDER[scroll]);
+    log(run, `拾得 ${SCROLLS[SCROLL_ORDER[scroll]].name}。`, "good");
+  }
 }
 
 function killMonster(run: TurnRun, m: TurnMonster) {
   m.alive = false;
   m.hp = 0;
+  run.kills += 1;
+  // `run_map::kill_monster` drops the selection, so the client does too.
+  if (run.selectedId === m.id) run.selectedId = null;
   const tile = run.tiles.find((t) => t.monsterId === m.id);
   if (tile) tile.flavor = `${m.name} 已倒下。`;
   if (m.hasKey) {
@@ -656,26 +684,18 @@ function killMonster(run: TurnRun, m: TurnMonster) {
     log(run, `${m.name} 掉落了钥匙。`, "good");
   }
   run.player.gold += 8 + run.floor;
-  if (m.kind === "elite" || m.kind === "boss") {
-    dropGear(run);
-    if (run.player.scrolls.length < 4) {
-      const scroll = pick(run, Object.keys(SCROLLS) as ScrollId[]);
-      run.player.scrolls.push(scroll);
-      log(run, `${m.name} 掉落了 ${SCROLLS[scroll].name}。`, "good");
-    }
-  }
+  if (m.kind === "elite" || m.kind === "boss") dropGear(run);
+  if (m.kind === "boss") run.player.gold += 10 + run.floor;
   log(run, `${m.name} 被击败。`, "good");
-  const alive = Object.values(run.monsters).filter((x) => x.alive);
-  if (!alive.length) {
-    if (run.floor === 20) {
-      run.phase = "victory";
-    } else {
-      run.player.gold += 20 + run.floor * 2;
-      run.player.hp = Math.min(run.player.maxHp, run.player.hp + Math.round(run.player.maxHp * 0.1));
-      log(run, "完美击败：获得额外金币，恢复少量生命。", "epic");
-      if (run.floor === 10) log(run, "精英倒下，通往第 11 层的路打开了。", "good");
-    }
+  if (Object.values(run.monsters).some((x) => x.alive)) return;
+  if (run.bossArena) {
+    run.phase = "victory";
+    return;
   }
+  run.player.gold += 20 + run.floor * 2;
+  run.player.hp = Math.min(run.player.maxHp, run.player.hp + Math.round(run.player.maxHp * 0.1));
+  log(run, "完美击败：获得额外金币，恢复少量生命。", "epic");
+  if (run.eliteArena) log(run, "精英倒下，通往第 11 层的路打开了。", "good");
 }
 
 export function revealTile(run: TurnRun, index: number): TurnRun {
@@ -695,26 +715,26 @@ export function revealTile(run: TurnRun, index: number): TurnRun {
     }
   } else if (tile.kind === "chest") {
     nextRun.player.gold += tile.gold ?? 0;
-    if (tile.potion) nextRun.player.potions += 1;
-    if (next(nextRun) < 0.35) dropGear(nextRun);
-    let foundScroll = false;
-    if (nextRun.player.scrolls.length < 4 && next(nextRun) < 0.45) {
-      const scroll = pick(nextRun, Object.keys(SCROLLS) as ScrollId[]);
-      nextRun.player.scrolls.push(scroll);
-      foundScroll = true;
-      log(nextRun, `宝箱里还有 ${SCROLLS[scroll].name}。`, "good");
+    // The scroll chance is drawn even with a full bar; the index is drawn only
+    // when a scroll actually drops, exactly as `run_map::reveal` does.
+    const potion = rollBps(nextRun, 3500);
+    if (potion) nextRun.player.potions += 1;
+    let foundScroll: ScrollId | null = null;
+    if (rollBps(nextRun, 4500) && nextRun.player.scrolls.length < 4) {
+      foundScroll = SCROLL_ORDER[pick(nextRun, 4)];
+      nextRun.player.scrolls.push(foundScroll);
     }
-    log(nextRun, `打开宝箱：${tile.gold ?? 0} 金币${tile.potion ? "，1 瓶药剂" : ""}${foundScroll ? "，1 张卷轴" : ""}。`, "good");
+    log(nextRun, `打开宝箱：${tile.gold ?? 0} 金币${potion ? "，1 瓶药剂" : ""}${foundScroll ? `，${SCROLLS[foundScroll].name}` : ""}。`, "good");
     tile.kind = "empty";
   } else if (tile.kind === "egg") {
     nextRun.player.gold += tile.gold ?? 0;
-    if (nextRun.player.scrolls.length < 4 && next(nextRun) < 0.5) {
-      const scroll = pick(nextRun, Object.keys(SCROLLS) as ScrollId[]);
-      nextRun.player.scrolls.push(scroll);
-      log(nextRun, `彩蛋：${tile.gold ?? 0} 金币 + ${SCROLLS[scroll].name}。`, "epic");
-    } else {
-      log(nextRun, `彩蛋：发现 ${tile.gold ?? 0} 金币。`, "epic");
+    let foundScroll: ScrollId | null = null;
+    if (rollBps(nextRun, 5000)) nextRun.player.mp = Math.min(nextRun.player.maxMp, nextRun.player.mp + pick(nextRun, 4));
+    if (rollBps(nextRun, 5000) && nextRun.player.scrolls.length < 4) {
+      foundScroll = SCROLL_ORDER[pick(nextRun, 4)];
+      nextRun.player.scrolls.push(foundScroll);
     }
+    log(nextRun, `彩蛋：${tile.gold ?? 0} 金币${foundScroll ? ` + ${SCROLLS[foundScroll].name}` : ""}。`, "epic");
     tile.kind = "empty";
   } else if (tile.kind === "stairs") {
     log(nextRun, "发现向下的石阶。需要钥匙。", "good");
@@ -723,20 +743,27 @@ export function revealTile(run: TurnRun, index: number): TurnRun {
   return nextRun;
 }
 
-export function selectMonster(run: TurnRun, id: string): TurnRun {
-  return { ...run, selectedId: id };
+/**
+ * Hit one monster. Draws the crit roll first, then (if lethal) the loot stream;
+ * a lethal hit never draws a counter roll. Mirrors `run_map::player_hit`.
+ */
+function hitMonster(run: TurnRun, m: TurnMonster, raw: number, type: DamageType, forceCrit = false, canCrit = true): void {
+  const crit = forceCrit || (canCrit && rollBps(run, run.player.crit));
+  const res = type === "magic" ? m.magicRes : type === "physical" ? m.physRes : 0;
+  const dmg = damage(crit ? raw * 1.8 : raw, res);
+  if (crit) run.heat = Math.min(255, run.heat + 1);
+  if (dmg >= m.hp) {
+    killMonster(run, m);
+  } else {
+    m.hp -= dmg;
+  }
+  if (crit) log(run, `${m.name} 暴击！造成 ${dmg} 点伤害。`, "epic");
+  else log(run, `对 ${m.name} 造成 ${dmg} 点伤害。`, "info");
 }
 
-function playerAttackDamage(run: TurnRun, m: TurnMonster, raw: number, type: DamageType, forceCrit = false): { dmg: number; crit: boolean } {
-  const p = run.player;
-  const crit = forceCrit || next(run) < p.crit;
-  const res = type === "magic" ? m.magicRes : type === "physical" ? m.physRes : 0;
-  const dmg = Math.max(1, Math.round(raw * (crit ? 1.8 : 1) * (1 - res / 100)));
-  m.hp = Math.max(0, m.hp - dmg);
-  if (crit) log(run, `暴击！造成 ${dmg} 点伤害。`, "epic");
-  else log(run, `造成 ${dmg} 点伤害。`, "info");
-  if (m.hp <= 0) killMonster(run, m);
-  return { dmg, crit };
+/** The skill's multiplier in tenths, e.g. `裂空斩 2.2x` is `22`. */
+function skillMult(skill: TurnSkill): number {
+  return Math.round(skill.mult * 10);
 }
 
 export function basicAttack(run: TurnRun): TurnRun {
@@ -745,15 +772,20 @@ export function basicAttack(run: TurnRun): TurnRun {
   if (!m || !m.alive || nextRun.phase !== "explore") return run;
   const p = nextRun.player;
   nextRun.actions.push({ kind: "attack", target: m.id });
+  // Counter jitter comes from the raw draw `run_map::attack` takes up front; the
+  // crit roll is a second draw right after it.
+  nextRun.rng = (Math.imul(nextRun.rng, 1664525) + 1013904223) >>> 0;
+  const jitter = nextRun.rng % 4;
   p.basicCount += 1;
   const forceCrit = p.classId === "ranger" && p.basicCount % 3 === 0;
-  playerAttackDamage(nextRun, m, p.atk, "physical", forceCrit);
+  hitMonster(nextRun, m, p.atk, "physical", forceCrit);
   if (m.alive) {
-    const counterScale = nextRun.bossAffixes.includes("counter") ? 1.1 : 1;
-    const raw = m.atk * m.counterRate * counterScale;
-    damagePlayer(nextRun, raw, m.attackType, `${m.name}的反击`);
+    let counter = 8 + nextRun.heat + jitter;
+    if (nextRun.bossAffixes.includes("counter")) counter = Math.floor((counter * 110) / 100);
+    damagePlayer(nextRun, counter, "physical");
+    log(nextRun, `${m.name} 反击。`, "bad");
   }
-  if (nextRun.phase === "explore") advanceTurn(nextRun);
+  advanceTurn(nextRun);
   return nextRun;
 }
 
@@ -763,33 +795,39 @@ export function castSkill(run: TurnRun, index: number): TurnRun {
   const klass = CLASSES[p.classId];
   const skill = klass.skills[index];
   if (!skill || nextRun.phase !== "explore" || p.mp < skill.mp) return run;
-  nextRun.actions.push({ kind: "skill", index, target: nextRun.selectedId });
-  p.mp -= skill.mp;
   const target = nextRun.selectedId ? nextRun.monsters[nextRun.selectedId] : null;
-  if (skill.kind === "heal") {
-    p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.3));
-    log(nextRun, `${skill.name}：恢复生命。`, "good");
-  } else if (skill.kind === "shield") {
-    p.shield += Math.round(p.maxHp * 0.2);
-    log(nextRun, `${skill.name}：获得护盾。`, "good");
-  } else if (skill.kind === "aoe") {
-    for (const m of Object.values(nextRun.monsters)) {
-      if (m.alive) playerAttackDamage(nextRun, m, p.atk * skill.mult, skill.damageType);
-    }
-  } else if (target && target.alive) {
-    playerAttackDamage(nextRun, target, (skill.damageType === "magic" ? p.mag : p.atk) * skill.mult, skill.damageType);
-    if (skill.stun) applyControl(nextRun, target, skill.stun);
-    if (skill.burn) target.burn = skill.burn;
-  } else {
+  if (!target || !target.alive) {
     log(nextRun, "没有可选目标。", "bad");
     return run;
+  }
+  nextRun.actions.push({ kind: "skill", index, target: target.id });
+  p.mp -= skill.mp;
+  const raw = Math.floor(((skill.damageType === "magic" ? p.mag : p.atk) * skillMult(skill)) / 10);
+  hitMonster(nextRun, target, raw, skill.damageType);
+  // 焚魂 burns the target; 冰封 / 盾击 stun it for one of its actions.
+  if (skill.id === "immolate" && target.alive) {
+    target.burn = 3;
+  } else if (skill.stun && target.alive) {
+    applyControl(nextRun, target, skill.stun);
   }
   if (p.classId === "warlock") {
     p.shield += Math.round(p.maxHp * 0.1);
     log(nextRun, "余烬回响：获得护盾。", "good");
   }
-  if (nextRun.phase === "explore") advanceTurn(nextRun);
+  advanceTurn(nextRun);
   return nextRun;
+}
+
+/** The new selection is logged so the chain can follow it (see `moveReplay`). */
+export function selectMonster(run: TurnRun, id: string): TurnRun {
+  if (!run.monsters[id]) return run;
+  return { ...run, selectedId: id, actions: [...run.actions, { kind: "select", target: id }] };
+}
+
+/** Healing as a percentage of max HP, scaled by every modifier the chain applies. */
+function healPlayer(run: TurnRun, pct: number): void {
+  const p = run.player;
+  p.hp = Math.min(p.maxHp, p.hp + Math.floor((p.maxHp * healScale(run) * pct) / 100 * potionScale(run)));
 }
 
 export function drinkPotion(run: TurnRun): TurnRun {
@@ -797,59 +835,73 @@ export function drinkPotion(run: TurnRun): TurnRun {
   const nextRun = clone(run);
   nextRun.actions.push({ kind: "potion" });
   nextRun.player.potions -= 1;
-  nextRun.player.hp = Math.min(nextRun.player.maxHp, nextRun.player.hp + Math.round(nextRun.player.maxHp * 0.45 * healScale(nextRun) * potionScale(nextRun)));
+  healPlayer(nextRun, 45);
   log(nextRun, "饮用药剂，恢复生命。", "good");
   advanceTurn(nextRun);
   return nextRun;
 }
 
-export function descend(run: TurnRun): TurnRun {
+/**
+ * Take the stairs. The floor's actions are finished, so this is local convenience:
+ * the chain only advances the floor in `complete_floor_finish`, with its own seed.
+ */
+export function descend(run: TurnRun, nextSeed: number): TurnRun {
   if (run.phase !== "explore" || run.floor >= 20) return run;
-  if (run.eliteArena) {
-    if (Object.values(run.monsters).some((m) => m.alive)) return run;
-  } else if (!run.bossArena) {
-    const stairs = run.tiles.find((t) => t.kind === "stairs" && t.revealed);
-    if (!stairs || run.player.keys <= 0) return run;
-  }
+  if (!floorCleared(run)) return run;
   const nextRun = clone(run);
   nextRun.actions.push({ kind: "descend" });
-  nextRun.floor += 1;
   nextRun.turn = 0;
-  nextRun.player.keys = 0;
-  nextRun.player.shield = 0;
-  nextRun.player.hp = Math.min(nextRun.player.maxHp, nextRun.player.hp + Math.round(nextRun.player.maxHp * 0.28));
-  nextRun.player.mp = Math.min(nextRun.player.maxMp, nextRun.player.mp + 6);
-  nextRun.player.maxHp += 6;
-  nextRun.player.maxMp += 2;
-  nextRun.player.atk += 2;
-  nextRun.player.mag += 2;
-  nextRun.player.passiveUsed = false;
-  nextRun.shopBought = [];
-  nextRun.rng = floorSeed(nextRun.seed, nextRun.floor);
-  nextRun.monsters = {};
-  nextRun.selectedId = null;
-  nextRun.eliteArena = false;
-  nextRun.bossArena = false;
-  nextRun.pendingTalent = [3, 6, 9, 12, 15, 18].includes(nextRun.floor);
-  nextRun.talentOptions = nextRun.pendingTalent ? rollTalentOptions(nextRun) : [];
-  log(nextRun, `进入第 ${nextRun.floor} 层。`, "system");
-  if (nextRun.floor === 20) {
-    createBossArena(nextRun);
-  } else if (nextRun.floor === 10) {
-    createEliteArena(nextRun);
-  } else {
-    nextRun.tiles = createTiles(nextRun, nextRun.floor);
-  }
+  for (const m of Object.values(nextRun.monsters)) m.alive = false;
+  enterFloor(nextRun, run.floor + 1, nextSeed);
   return nextRun;
 }
 
-function applyControl(run: TurnRun, target: TurnMonster, turns: number): void {
-  if (target.kind === "boss" && target.controlImmuneUntil > run.turn) {
-    log(run, `${target.name} 处于控制免疫。`, "bad");
-    return;
+/**
+ * Move into a new floor: between-floor growth, then the floor itself. `run_map`
+ * does the same inside `finish_floor`, so the order of draws is identical. The
+ * seed is the Sui `Random` one, so it must come from the caller.
+ */
+function enterFloor(run: TurnRun, floor: number, nextSeed: number): void {
+  const p = run.player;
+  run.seed = nextSeed;
+  run.rng = floorSeed(run.seed, floor);
+  run.floor = floor;
+  p.hp = Math.min(p.maxHp, p.hp + Math.floor((p.maxHp * healScale(run) * 28) / 100));
+  p.maxHp += 6;
+  p.maxMp += 2;
+  p.atk += 2;
+  p.mag += 2;
+  p.passiveUsed = false;
+  p.keys = 0;
+  p.shield = 0;
+  p.basicCount = 0;
+  run.heat = 0;
+  run.shopBought = [];
+  run.monsters = {};
+  run.selectedId = null;
+  run.eliteArena = false;
+  run.bossArena = false;
+  run.pendingTalent = [3, 6, 9, 12, 15, 18].includes(floor);
+  run.talentOptions = run.pendingTalent ? rollTalentOptions(run) : [];
+  log(run, `进入第 ${floor} 层。`, "system");
+  if (floor === 20) {
+    createBossArena(run);
+  } else if (floor === 10) {
+    createEliteArena(run);
+  } else {
+    run.tiles = createTiles(run, floor);
   }
+}
+
+/** Whether the floor's monsters are all dead (arena floors need their single target). */
+export function floorCleared(run: TurnRun): boolean {
+  const monsters = Object.values(run.monsters);
+  if (monsters.length === 0) return false;
+  return monsters.every((m) => !m.alive);
+}
+
+function applyControl(run: TurnRun, target: TurnMonster, turns: number): void {
   target.stunned = Math.max(target.stunned, turns);
-  if (target.kind === "boss") target.controlImmuneUntil = run.turn + 3;
   log(run, `${target.name} 被控制 ${turns} 次行动。`, "good");
 }
 
@@ -859,49 +911,66 @@ export function castScroll(run: TurnRun, index: number): TurnRun {
   const nextRun = clone(run);
   nextRun.actions.push({ kind: "scroll", index, scroll: scrollId });
   const scroll = SCROLLS[scrollId];
+  const target = nextRun.selectedId ? nextRun.monsters[nextRun.selectedId] : null;
+  // A damage scroll needs a live target; `run_map::use_item` aborts otherwise, so
+  // the action must never be recorded without one.
+  if (scroll.kind === "damage") {
+    if (!target?.alive) {
+      log(nextRun, "没有可选目标。", "bad");
+      return run;
+    }
+  }
+  // A failed cast still burns the scroll. Keeping it would let a broke caster
+  // re-click forever; `run_map::use_item` removes it the same way.
+  nextRun.player.scrolls.splice(index, 1);
   if (nextRun.player.mp < scroll.mp) {
-    log(nextRun, `魔力不足，无法使用 ${scroll.name}。`, "bad");
+    log(nextRun, `魔力不足，${scroll.name} 碎裂了。`, "bad");
     return nextRun;
   }
   nextRun.player.mp -= scroll.mp;
-  nextRun.player.scrolls.splice(index, 1);
-  const target = nextRun.selectedId ? nextRun.monsters[nextRun.selectedId] : null;
   if (scroll.kind === "heal") {
-    nextRun.player.hp = Math.min(nextRun.player.maxHp, nextRun.player.hp + Math.round(nextRun.player.maxHp * scroll.mult * healScale(nextRun) * potionScale(nextRun)));
+    healPlayer(nextRun, Math.round(scroll.mult * 100));
     log(nextRun, `${scroll.name}：恢复生命。`, "good");
   } else if (scroll.kind === "shield") {
     nextRun.player.shield += Math.round(nextRun.player.maxHp * scroll.mult);
     log(nextRun, `${scroll.name}：获得护盾。`, "good");
   } else if (target?.alive) {
-    playerAttackDamage(nextRun, target, nextRun.player.mag * scroll.mult, scroll.damageType);
-    if (scroll.id === "frost") applyControl(nextRun, target, 1);
+    // Scroll damage never crits, but the draw happens so the streams line up.
+    hitMonster(nextRun, target, Math.floor(nextRun.player.mag * scroll.mult), scroll.damageType, false, false);
+    if (scroll.id === "frost" && target.alive) applyControl(nextRun, target, 1);
+    if (scroll.id === "fire" && target.alive) {
+      const burn = Math.floor((nextRun.player.maxHp * 6) / 100);
+      if (burn >= target.hp) killMonster(nextRun, target);
+      else target.hp -= burn;
+      log(nextRun, `火球灼烧 ${burn} 点。`, "good");
+    }
   } else {
     log(nextRun, "没有可选目标。", "bad");
     return run;
   }
-  if (nextRun.phase === "explore") advanceTurn(nextRun);
+  advanceTurn(nextRun);
   return nextRun;
 }
 
-const SHOP_ORDER: ScrollId[] = ["fire", "frost", "heal", "ward"];
+/** Flat price: `run_map::shop_buy` only knows one price and the rotation is `(index + floor) % 4`. */
+const SHOP_PRICE = 18;
 
 export function shopStock(run: TurnRun): { id: ScrollId; price: number; bought: boolean }[] {
-  const base = (run.seed + run.floor * 977) >>> 0;
-  return [0, 1, 2].map((offset) => {
-    const id = SHOP_ORDER[(base + offset * 3) % SHOP_ORDER.length];
-    const price = 18 + SCROLLS[id].mp * 2;
-    return { id, price, bought: run.shopBought.includes(offset) };
-  });
+  return [0, 1, 2].map((index) => ({
+    id: SCROLL_ORDER[(index + run.floor) % SCROLL_ORDER.length],
+    price: SHOP_PRICE,
+    bought: run.shopBought.includes(index),
+  }));
 }
 
 export function buyShopItem(run: TurnRun, index: number): TurnRun {
   const stock = shopStock(run)[index];
   if (!stock || stock.bought || run.phase !== "explore" || run.player.gold < stock.price) return run;
-  const nextRun = clone(run);
-  if (nextRun.player.scrolls.length >= 4) {
-    log(nextRun, "卷轴栏已满。", "bad");
-    return nextRun;
+  if (run.player.scrolls.length >= 4) {
+    log(run, "卷轴栏已满。", "bad");
+    return run;
   }
+  const nextRun = clone(run);
   nextRun.actions.push({ kind: "shop", index });
   nextRun.player.gold -= stock.price;
   nextRun.player.scrolls.push(stock.id);
@@ -910,49 +979,52 @@ export function buyShopItem(run: TurnRun, index: number): TurnRun {
   return nextRun;
 }
 
-export function buyScroll(run: TurnRun): TurnRun {
-  if (run.phase !== "explore" || run.player.gold < 25) return run;
-  const nextRun = clone(run);
-  if (nextRun.player.scrolls.length >= 4) {
-    log(nextRun, "卷轴栏已满。", "bad");
-    return nextRun;
-  }
-  const scroll = pick(nextRun, Object.keys(SCROLLS) as ScrollId[]);
-  nextRun.player.gold -= 25;
-  nextRun.player.scrolls.push(scroll);
-  log(nextRun, `黑市购入 ${SCROLLS[scroll].name}，花费 25 金币。`, "good");
-  return nextRun;
-}
-
-/** Cards the player may still take: unpicked base cards, plus upgrades of cards below level 2. */
+/** Base cards not taken yet, plus the upgrade of each base card taken so far. */
 export function talentPool(run: TurnRun): TalentId[] {
-  const owned = new Map(run.player.talents.map((t) => [t.id, t.level]));
   const pool: TalentId[] = [];
   for (const card of Object.values(TALENTS)) {
     if (card.upgradeOf) {
-      const level = owned.get(card.upgradeOf) ?? 0;
-      if (level > 0 && level < 2) pool.push(card.id);
-    } else if (!owned.has(card.id)) {
+      if (run.player.talents.includes(card.upgradeOf)) pool.push(card.id);
+    } else if (!run.player.talents.includes(card.id)) {
       pool.push(card.id);
     }
   }
   return pool;
 }
 
-/** Deterministic three-card offer drawn from `talentPool` with the run's rng. */
+/**
+ * The three-card offer. Pure derivation from the run rng: the same run state gives
+ * the same offer every time, which is exactly how `run_map` proves the pick legal
+ * without storing it.
+ */
 export function rollTalentOptions(run: TurnRun): TalentId[] {
-  const pool = talentPool(run);
+  const probe = clone(run);
+  const pool = talentPool(probe);
   const picks: TalentId[] = [];
   while (picks.length < 3 && pool.length > 0) {
-    const index = Math.floor(next(run) * pool.length);
-    picks.push(pool.splice(index, 1)[0]);
+    picks.push(pool.splice(pick(probe, pool.length), 1)[0]);
   }
   return picks;
 }
 
+/** The offer for the run's current state; draws nothing, so it is safe in render. */
+export function talentOffer(run: TurnRun): TalentId[] {
+  return rollTalentOptions(run);
+}
+
+/**
+ * Next floor's seed, drawn from the same LCG the chain uses: replaying a floor's
+ * actions in order reproduces exactly the seed `complete_floor_finish` would get
+ * from Sui `Random`, so the local run and the chain run follow the same floors.
+ */
+export function drawNextSeed(run: TurnRun): number {
+  const probe = clone(run);
+  return ((Math.imul(probe.rng, 1664525) + 1013904223) >>> 0) >>> 0;
+}
+
 export function chooseTalent(run: TurnRun, id: TalentId): TurnRun {
   if (!run.pendingTalent) return run;
-  if (!run.talentOptions.includes(id)) return run;
+  if (!talentOffer(run).includes(id)) return run;
   const card = TALENTS[id];
   const nextRun = clone(run);
   nextRun.actions.push({ kind: "talent", id });
@@ -961,12 +1033,7 @@ export function chooseTalent(run: TurnRun, id: TalentId): TurnRun {
 
   const player = nextRun.player;
   const e = card.effect;
-  if (!card.upgradeOf) {
-    player.talents.push({ id, level: 1 });
-  } else {
-    const owned = player.talents.find((t) => t.id === card.upgradeOf);
-    if (owned) owned.level = Math.min(2, owned.level + 1);
-  }
+  player.talents.push(id);
   player.atk += e.atk ?? 0;
   player.mag += e.mag ?? 0;
   if (e.maxHp) {

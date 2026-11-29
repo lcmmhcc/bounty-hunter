@@ -6,6 +6,4 @@ export const PACKAGE_ID =
 export const ORIGINAL_PACKAGE_ID =
   import.meta.env.VITE_ORIGINAL_PACKAGE_ID ?? PACKAGE_ID;
 
-export const SEASON_OBJECT_ID = import.meta.env.VITE_SEASON_OBJECT_ID ?? "";
-export const API_URL = import.meta.env.VITE_API_URL ?? "";
 export const DEVNET = "testnet";

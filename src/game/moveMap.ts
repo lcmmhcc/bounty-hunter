@@ -41,6 +41,8 @@ export type MoveMonster = {
 export type MoveFloor = {
   tiles: MoveTile[];
   monsters: MoveMonster[];
+  /** The rng state after generation, i.e. what `RunMap.rng` holds entering the floor. */
+  rng: number;
 };
 
 const U32 = 0xffffffff;
@@ -128,6 +130,8 @@ export function genFloor(seed: number, floor: number): MoveFloor {
   tiles[egg].gold = 8 + floor * 3;
 
   const monsters: MoveMonster[] = [];
+  // `m` is the monster index, and it advances even when placement gives up: the
+  // chain pushes nothing in that case, so the next monster takes index `m + 1`.
   for (let m = 0; m < MONSTER_COUNT; m += 1) {
     let idx = rng.pick(TILE_COUNT);
     let tries = 0;
@@ -160,7 +164,7 @@ export function genFloor(seed: number, floor: number): MoveFloor {
     tiles[idx].kind = TILE_MONSTER;
   }
 
-  return { tiles, monsters };
+  return { tiles, monsters, rng: rng.state };
 }
 
 /**
@@ -168,6 +172,23 @@ export function genFloor(seed: number, floor: number): MoveFloor {
  * `run_map::floor_digest_for_testing`. Keep both in sync; the parity test fails
  * loudly when they drift.
  */
+/**
+ * Floor digest plus the run state a replay ends on (rng, hp/mp, kills, turns).
+ * The Move test `replay_check` asserts the same numbers, so any rule change on
+ * one side alone fails `npm run replay:chain`.
+ */
+export function stateDigest(floor: MoveFloor, state: { rng: number; hp: number; mp: number; kills: number; turns: number }): string {
+  const mask = 0xffffffffffffffffn;
+  const mix = (h: bigint, v: number): bigint => ((h * 1099511628211n) + BigInt(v >>> 0)) & mask;
+  let h = BigInt(floorDigest(floor));
+  h = mix(h, state.rng);
+  h = mix(h, state.hp);
+  h = mix(h, state.mp);
+  h = mix(h, state.kills);
+  h = mix(h, state.turns);
+  return h.toString();
+}
+
 export function floorDigest(floor: MoveFloor): string {
   const mask = 0xffffffffffffffffn;
   const mix = (h: bigint, v: number): bigint => ((h * 1099511628211n) + BigInt(v >>> 0)) & mask;
