@@ -606,6 +606,7 @@ npm run parity      ✅ 1–7 层指纹一致
 | 对象 | 值 |
 | --- | --- |
 | 当前包 | `0x1e97aab3a9fe1fc13e9ba7edf9709e66ed3d74d96ee1acbf7daa3b0408cd40fa` |
+| 本包完整局 | run `0xf2a0cfa8…d9aa`，victory，kills 74，`finish_run` `2jKzVj7p…`，badge `0xc3efd075…` |
 | BadgeRegistry | `0x8a3e0f09a52c95d95d687272d79c9b81ac235ea76ca828d4b95a69e6f546c325` |
 | 玩家地址（CLI） | `0x8c49930947d9480d23361da32bf55e1886a4a29bb587c047b6e05119b884e059` |
 | 浏览器 zkLogin | `0x8648867bcb78f18f3763cf4a2d5be59157fd68d8c1d192a134cb78ffe2ea874c` |
