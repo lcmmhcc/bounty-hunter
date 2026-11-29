@@ -15,6 +15,7 @@ import {
 import { HunterPortrait, Icon } from "./Icons";
 import { MonsterArt } from "./MonsterArt";
 import { sfx } from "../game/sfx";
+import { toMoveActions } from "../game/moveReplay";
 import { Bar } from "./ui";
 import "../styles/turn.css";
 import "../styles/turn-hearth.css";
@@ -798,10 +799,10 @@ export default function TurnGame() {
           <div>
             <span>REPLAY DATA</span>
             <h2>本局动作序列</h2>
-            <p>共 {run.actions.length} 个动作；这是后续 Move 回放的输入格式。</p>
-            <pre>{JSON.stringify(run.actions.slice(-120), null, 2)}</pre>
+            <p>共 {run.actions.length} 个本地动作，已编码为 {toMoveActions(run.actions).length} 个 Move Action；这是后续 Move 回放的输入格式。</p>
+            <pre>{JSON.stringify(toMoveActions(run.actions).slice(-120), null, 2)}</pre>
             <div className="turn-replay-actions">
-              <button type="button" onClick={() => { void navigator.clipboard?.writeText(JSON.stringify(run.actions)); }}>复制 JSON</button>
+              <button type="button" onClick={() => { void navigator.clipboard?.writeText(JSON.stringify(toMoveActions(run.actions))); }}>复制 Move JSON</button>
               <button type="button" onClick={() => setReplayOpen(false)}>关闭</button>
             </div>
           </div>

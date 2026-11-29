@@ -2,6 +2,7 @@ import {
   startRun, canReveal, currentMonster, revealTile, selectMonster, basicAttack,
   castSkill, drinkPotion, descend, chooseTalent, castScroll, SCROLLS, buyShopItem,
 } from '../src/game/turn';
+import { toMoveActions } from '../src/game/moveReplay';
 
 const seed = 20261129;
 let src = startRun('warlock', 'abyss', seed);
@@ -52,6 +53,7 @@ const summary = {
   source: { phase: src.phase, floor: src.floor, steps, hp: src.player.hp, mp: src.player.mp, actions: src.actions.length },
   replay: { phase: replay.phase, floor: replay.floor, hp: replay.player.hp, mp: replay.player.mp, actions: replay.actions.length },
   match: src.phase === replay.phase && src.floor === replay.floor && src.player.hp === replay.player.hp && src.player.mp === replay.player.mp,
+  moveActions: toMoveActions(src.actions).length,
 };
 console.log(JSON.stringify(summary, null, 2));
 if (!summary.match) process.exitCode = 1;

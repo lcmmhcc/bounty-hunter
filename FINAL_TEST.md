@@ -123,7 +123,7 @@ replay:  victory, floor 20, HP 187, MP 6, 745 actions
 match:   true
 ```
 
-说明动作日志已经足以复现本地一局；下一步是把同一个数据布局交给 Move `vector<Action>`。
+说明动作日志已经足以复现本地一局；`src/game/moveReplay.ts` 已把它编码成 Move `Action { kind, target, value }`，745 个本地动作对应 745 个 Move Action。
 
 ## 7. 已知限制
 
