@@ -45,11 +45,12 @@ HOME=... /tmp/sui-bin/sui move test
 结果：
 
 ```text
-Test result: OK. Total tests: 10; passed: 10; failed: 0
+Test result: OK. Total tests: 13; passed: 13; failed: 0
 ```
 
 覆盖：
 
+- `run_map` 30 格地图、4 怪、翻格、seed、楼层推进；
 - `run::complete_floor` 推进、非法目标、未清层拒绝；
 - `equipment::forge` 6 点成功、3 点拒绝、非法槽位拒绝；
 - settlement 有效回执、过期、他人、重放拒绝。

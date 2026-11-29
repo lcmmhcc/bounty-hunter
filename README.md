@@ -22,7 +22,7 @@
 | 战斗表现 | ✅ 技能先选中后指定目标；群伤点任意格；斜斩/箭矢/火焰/冰晶/伤害数字/棋盘震动 |
 | UI | ✅ 炉石酒馆风桌面 + 手机响应式；11 张手绘 SVG 怪物原画、生命宝石、待机/命中动画 |
 | 本地模拟 | ✅ `npm run sim`：20 层 victory，745 步 |
-| Move 合约 | ✅ `run.move` 单层骨架 + `badge.move` + `equipment.move`；单元测试 10/10 |
+| Move 合约 | ✅ `run.move` 单层骨架 + `run_map.move` 5×6 地图回放 + `badge/equipment`；单元测试 13/13 |
 | zkLogin | ✅ Google zkLogin + Enoki + Sui gRPC；生产站已验证 |
 | Testnet 链路 | ✅ `start_run` + 20 次楼层交易，共 21 笔；最终 `floor=20, status=1` |
 | 真实 Move 回放 | 🚧 当前提交 `bench_complete_floor`，尚未回放本地真实 actions；每层新 seed 已回写本地地图；手动提交后不会重复扣一笔 |

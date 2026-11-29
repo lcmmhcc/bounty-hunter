@@ -29,6 +29,8 @@ const ACTION_ATTACK: u8 = 2;
 const ACTION_SKILL: u8 = 3;
 const ACTION_ITEM: u8 = 4;
 const ACTION_DESCEND: u8 = 5;
+const ACTION_TALENT: u8 = 6;
+const ACTION_SHOP: u8 = 7;
 
 const EInvalidAction: u64 = 1;
 const EInvalidTile: u64 = 2;
@@ -103,6 +105,8 @@ public struct RunMap has key {
     turns: u64,
     pending_talent: bool,
     talents: vector<u8>,
+    scrolls: vector<u8>,
+    shop_bought: vector<u8>,
     phase: u8, // 0 explore, 1 victory, 2 defeat
     boss_arena: bool,
     elite_arena: bool,
@@ -168,6 +172,8 @@ fun new_run(class: u8, target_dungeon: u8, seed: u64, ctx: &mut TxContext): RunM
         turns: 0,
         pending_talent: false,
         talents: vector[],
+        scrolls: vector[],
+        shop_bought: vector[],
         phase: STATUS_ACTIVE,
         boss_arena: false,
         elite_arena: false,
@@ -294,6 +300,8 @@ fun chebyshev(a: u64, b: u64): u64 {
     if (dx > dy) dx else dy
 }
 
+fun monster_len(run: &RunMap): u64 { vector::length(&run.monsters) }
+
 fun tile_kind_at(run: &RunMap, idx: u64): u8 {
     vector::borrow(&run.tiles, idx).kind
 }
@@ -340,7 +348,8 @@ fun is_blocked(run: &RunMap, idx: u64): bool {
     let x = idx % 5;
     let y = idx / 5;
     let mut i: u64 = 0;
-    while (i < MONSTER_COUNT) {
+    let mlen = monster_len(run);
+    while (i < mlen) {
         let m = vector::borrow(&run.monsters, i);
         if (m.alive) {
             let mut t: u64 = 0;
@@ -379,10 +388,18 @@ fun reveal(run: &mut RunMap, idx: u64) {
     } else if (tile.kind == TILE_CHEST) {
         run.gold = run.gold + tile.gold;
         if (next_u32(run) % 100 < 35) run.potions = run.potions + 1;
+        if (vector::length(&run.scrolls) < 4 && next_u32(run) % 100 < 45) {
+            let scroll = (next_u32(run) % 4) as u8;
+            vector::push_back(&mut run.scrolls, scroll);
+        };
         set_tile_kind(run, idx, TILE_EMPTY);
     } else if (tile.kind == TILE_EGG) {
         run.gold = run.gold + tile.gold;
         if (next_u32(run) % 100 < 50) run.mp = min(run.max_mp, run.mp + 4);
+        if (vector::length(&run.scrolls) < 4 && next_u32(run) % 100 < 50) {
+            let scroll = (next_u32(run) % 4) as u8;
+            vector::push_back(&mut run.scrolls, scroll);
+        };
         set_tile_kind(run, idx, TILE_EMPTY);
     };
     advance_turn(run);
@@ -406,7 +423,7 @@ fun advance_turn(run: &mut RunMap) {
 }
 
 fun attack(run: &mut RunMap, target: u8) {
-    assert!((target as u64) < MONSTER_COUNT, EInvalidTarget);
+    assert!((target as u64) < monster_len(run), EInvalidTarget);
     assert!(vector::borrow(&run.monsters, target as u64).alive, EDeadTarget);
     let roll = next_u32(run);
     let m = vector::borrow_mut(&mut run.monsters, target as u64);
@@ -461,9 +478,90 @@ fun use_item(run: &mut RunMap, value: u64) {
         run.potions = run.potions - 1;
         run.hp = min(run.max_hp, run.hp + run.max_hp * 45 / 100);
     } else {
-        run.shield = run.shield + run.max_hp * 25 / 100;
+        let idx = value - 1;
+        assert!(idx < vector::length(&run.scrolls), EInvalidAction);
+        let scroll = *vector::borrow(&run.scrolls, idx);
+        let (mp, mult, kind) = scroll_stats(scroll);
+        assert!(run.mp >= mp, ENoMp);
+        run.mp = run.mp - mp;
+        vector::remove(&mut run.scrolls, idx);
+        if (kind == 2) {
+            run.hp = min(run.max_hp, run.hp + run.max_hp * mult / 100);
+        } else if (kind == 3) {
+            run.shield = run.shield + run.max_hp * mult / 100;
+        } else {
+            assert!((run.selected as u64) < monster_len(run), EInvalidTarget);
+            let m = vector::borrow_mut(&mut run.monsters, run.selected as u64);
+            assert!(m.alive, EDeadTarget);
+            let dmg = damage(run.mag * mult / 100, m.magic_res);
+            if (dmg >= m.hp) {
+                m.hp = 0; m.alive = false; run.kills = run.kills + 1; run.floor_kills = run.floor_kills + 1;
+                if (m.has_key) run.keys = run.keys + 1;
+            } else { m.hp = m.hp - dmg; };
+            if (scroll == 1) { m.stunned = 1; };
+        };
     };
     advance_turn(run);
+}
+
+fun scroll_stats(scroll: u8): (u64, u64, u8) {
+    if (scroll == 0) { (6, 160, 1) }
+    else if (scroll == 1) { (6, 120, 1) }
+    else if (scroll == 2) { (4, 35, 2) }
+    else { (4, 25, 3) }
+}
+
+fun use_talent(run: &mut RunMap, talent: u8) {
+    assert!(run.pending_talent, EInvalidAction);
+    run.pending_talent = false;
+    vector::push_back(&mut run.talents, talent);
+    if (talent == 0) { run.atk = run.atk + 2; run.mag = run.mag + 2; }
+    else if (talent == 1) { run.max_hp = run.max_hp + 18; run.hp = min(run.max_hp, run.hp + 18); }
+    else { run.max_mp = run.max_mp + 10; run.mp = min(run.max_mp, run.mp + 10); };
+}
+
+fun shop_buy(run: &mut RunMap, index: u8) {
+    assert!(index < 3, EInvalidAction);
+    assert!(run.gold >= 18, EInvalidAction);
+    assert!(vector::length(&run.scrolls) < 4, EInvalidAction);
+    run.gold = run.gold - 18;
+    vector::push_back(&mut run.scrolls, (index + run.floor) % 4);
+    vector::push_back(&mut run.shop_bought, index);
+    advance_turn(run);
+}
+
+fun enter_floor(run: &mut RunMap, floor: u8) {
+    run.elite_arena = floor == 10;
+    run.boss_arena = floor == 20;
+    if (floor == 10) { create_elite_arena(run); }
+    else if (floor == 20) { create_boss_arena(run); }
+    else { create_tiles(run, floor); }
+}
+
+fun create_elite_arena(run: &mut RunMap) {
+    run.tiles = vector[];
+    run.monsters = vector[];
+    let hp = 180;
+    vector::push_back(&mut run.monsters, Monster {
+        hp, max_hp: hp, atk: 28, phys_res: 35, magic_res: 15, kind: 2,
+        alive: true, active: true, stunned: 0, burn: 0, has_key: false,
+        interval: 3, next_turn: 3, counter_rate: 75, attack_type: 0,
+    });
+    run.selected = 0;
+    run.floor_kills = 0;
+}
+
+fun create_boss_arena(run: &mut RunMap) {
+    run.tiles = vector[];
+    run.monsters = vector[];
+    let hp = 520;
+    vector::push_back(&mut run.monsters, Monster {
+        hp, max_hp: hp, atk: 34, phys_res: 25, magic_res: 20, kind: 3,
+        alive: true, active: true, stunned: 0, burn: 0, has_key: false,
+        interval: 3, next_turn: 3, counter_rate: 100, attack_type: 1,
+    });
+    run.selected = 0;
+    run.floor_kills = 0;
 }
 
 #[allow(lint(public_random))]
@@ -484,13 +582,16 @@ fun complete_floor_internal(run: &mut RunMap, actions: vector<Action>, next_seed
         else if (a.kind == ACTION_ATTACK) { attack(run, a.target); }
         else if (a.kind == ACTION_SKILL) { skill(run, a.target, a.value); }
         else if (a.kind == ACTION_ITEM) { use_item(run, a.value); }
+        else if (a.kind == ACTION_TALENT) { use_talent(run, a.target); }
+        else if (a.kind == ACTION_SHOP) { shop_buy(run, a.target); }
         else if (a.kind == ACTION_DESCEND) { /* validated after clear */ }
         else { abort EInvalidAction };
         assert!(run.hp > 0, EPlayerDead);
         i = i + 1;
     };
 
-    assert!(run.floor_kills == MONSTER_COUNT, ENotCleared);
+    let required = if (run.elite_arena || run.boss_arena) 1 else MONSTER_COUNT;
+    assert!(run.floor_kills == required, ENotCleared);
     event::emit(FloorCompleted {
         run_id: object::id(run),
         floor: run.floor,
@@ -509,9 +610,11 @@ fun complete_floor_internal(run: &mut RunMap, actions: vector<Action>, next_seed
         run.rng = floor_seed(next_seed, run.floor);
         run.mp = min(run.max_mp, run.mp + 5);
         run.keys = 0;
+        run.shop_bought = vector[];
+        run.pending_talent = run.floor == 3 || run.floor == 6 || run.floor == 9 || run.floor == 12 || run.floor == 15 || run.floor == 18;
         run.player_hp_heal();
         let next_floor = run.floor;
-        create_tiles(run, next_floor);
+        enter_floor(run, next_floor);
     };
 }
 
@@ -542,7 +645,7 @@ public fun tile(run: &RunMap, idx: u64): Tile { *vector::borrow(&run.tiles, idx)
 public fun monster(run: &RunMap, idx: u64): Monster { *vector::borrow(&run.monsters, idx) }
 public fun tile_count(_run: &RunMap): u64 { TILE_COUNT }
 public fun tile_revealed(run: &RunMap, idx: u64): bool { vector::borrow(&run.tiles, idx).revealed }
-public fun monster_count(_run: &RunMap): u64 { MONSTER_COUNT }
+public fun monster_count(run: &RunMap): u64 { monster_len(run) }
 public fun status(run: &RunMap): u8 { run.phase }
 
 public fun reveal_action(target: u8): Action { Action { kind: ACTION_REVEAL, target, value: 0 } }
@@ -550,6 +653,10 @@ public fun attack_action(target: u8): Action { Action { kind: ACTION_ATTACK, tar
 public fun skill_action(target: u8, index: u64): Action { Action { kind: ACTION_SKILL, target, value: index } }
 public fun item_action(value: u64): Action { Action { kind: ACTION_ITEM, target: 0, value } }
 public fun descend_action(): Action { Action { kind: ACTION_DESCEND, target: 0, value: 0 } }
+public fun talent_action(id: u8): Action { Action { kind: ACTION_TALENT, target: id, value: 0 } }
+public fun shop_action(index: u8): Action { Action { kind: ACTION_SHOP, target: index, value: 0 } }
+public fun scrolls(run: &RunMap): u64 { vector::length(&run.scrolls) }
+public fun pending_talent(run: &RunMap): bool { run.pending_talent }
 
 #[test_only]
 public fun new_run_for_testing(class: u8, target_dungeon: u8, seed: u64, ctx: &mut TxContext): RunMap {
