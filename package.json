@@ -9,7 +9,8 @@
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
     "preview": "vite preview",
     "sim": "npm_config_cache=/tmp/npm-cache npx --yes tsx scripts/sim.ts",
-    "replay": "npm_config_cache=/tmp/npm-cache npx --yes tsx scripts/replay.ts"
+    "replay": "npm_config_cache=/tmp/npm-cache npx --yes tsx scripts/replay.ts",
+    "parity": "npm_config_cache=/tmp/npm-cache npx --yes tsx scripts/parity.ts"
   },
   "dependencies": {
     "@mysten/dapp-kit": "0.12.1",
@@ -35,5 +36,5 @@
     "typescript": "^5.1.6",
     "vite": "^4.4.4"
   },
-  "description": "SUI 赏金猎人 Roguelike：冈布奥式迷雾迷宫 + 链上赛季结算"
+  "description": "SUI \u8d4f\u91d1\u730e\u4eba Roguelike\uff1a\u5188\u5e03\u5965\u5f0f\u8ff7\u96fe\u8ff7\u5bab + \u94fe\u4e0a\u8d5b\u5b63\u7ed3\u7b97"
 }

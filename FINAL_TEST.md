@@ -328,6 +328,30 @@ tx.moveCall({
    这说明「每层真实回放」目前只在 `scripts/chain-run.mjs`（按链上状态现算动作）成立，
    浏览器里的链路还没打通。
 
+## 6.8 地图生成对齐（TS ↔ Move 对拍，2026-11-29）
+
+§6.7 的 `ENotCleared` 根因是两侧地图不同源。这一轮把 Move 的 `create_tiles` 完整移植到 TS：
+
+- 新模块 `src/game/moveMap.ts`：`MoveRng`（同一 LCG、同一 `pick` 整数截断）、`floorSeed`（同样的 32 位 xor/multiply）、`genFloor(seed, floor)`（楼梯/宝箱/彩蛋/4 只怪的取格顺序与重试上限都与 Move 一致）、`floorDigest`；
+- Move 侧加 `run_map::floor_digest_for_testing`（同样的 FNV 式混合），保证两边算的是同一个指纹；
+- `scripts/parity.ts`（`npm run parity`）比对固定 seed `20261129` 的 1–7 层指纹。
+
+实测：**7 层全部一致**
+
+```text
+floor 1: ts=6757756921365612852  move=6757756921365612852  OK
+floor 2: ts=4175099869094992839  move=4175099869094992839  OK
+floor 3: ts=6577178312378544046  move=6577178312378544046  OK
+floor 4: ts=6480175755315481941  move=6480175755315481941  OK
+floor 5: ts=191014904611507636   move=191014904611507636   OK
+floor 6: ts=2696220909477040123  move=2696220909477040123  OK
+floor 7: ts=4824751483858331210  move=4824751483858331210  OK
+```
+
+Move 单测新增 `floor_generator_matches_ts_parity_digest`（12/12 通过），将来任何一侧改了生成规则都会立刻红。
+
+**还没做的**：客户端仍在用自己的 `turn.ts` 地图与动作索引，也仍过滤 `reveal`。要让「链上本层」真正跑通，下一步是让 UI 用 `genFloor` 的结果驱动棋盘（或至少把本地格/怪索引映射到 Move 索引），再切到 `complete_floor_parts`。
+
 ## 7. 已知限制
 
 1. **Move 回放仍是 bench 版本**

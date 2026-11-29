@@ -755,6 +755,47 @@ public fun enter_floor_for_testing(run: &mut RunMap, floor: u8) {
 }
 
 #[test_only]
+fun digest_mix(h: u64, v: u64): u64 {
+    let m: u128 = 0xFFFFFFFFFFFFFFFF;
+    (((h as u128) * 1099511628211 + (v as u128)) & m) as u64
+}
+
+/// Digest of the generated floor. Mirrors `floorDigest` in `src/game/moveMap.ts`;
+/// the parity script compares both so a generator change cannot drift silently.
+#[test_only]
+public fun floor_digest_for_testing(run: &RunMap): u64 {
+    let mut h: u64 = 1469598103934665603;
+    let mut i = 0;
+    while (i < vector::length(&run.tiles)) {
+        let t = vector::borrow(&run.tiles, i);
+        let v: u64 = ((t.kind as u64) << 16)
+            | ((if (t.revealed) 1 else 0) << 15)
+            | ((t.monster as u64) << 8)
+            | ((t.gold as u64) & 0xff);
+        h = digest_mix(h, v);
+        i = i + 1;
+    };
+    let mut j = 0;
+    while (j < vector::length(&run.monsters)) {
+        let m = vector::borrow(&run.monsters, j);
+        h = digest_mix(h, m.hp);
+        h = digest_mix(h, m.atk);
+        h = digest_mix(h, (m.phys_res * 16) + m.magic_res);
+        h = digest_mix(h, ((m.kind as u64) * 4) + (m.interval as u64));
+        j = j + 1;
+    };
+    h
+}
+
+#[test_only]
+public fun regen_floor_for_testing(run: &mut RunMap, seed: u64, floor: u8) {
+    run.seed = seed;
+    run.rng = floor_seed(seed, floor);
+    run.floor = floor;
+    enter_floor(run, floor);
+}
+
+#[test_only]
 public fun set_monster_hp_for_testing(run: &mut RunMap, idx: u64, hp: u64) {
     let m = vector::borrow_mut(&mut run.monsters, idx);
     m.hp = hp;

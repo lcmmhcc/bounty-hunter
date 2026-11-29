@@ -178,3 +178,15 @@ fun finish_run_rejects_unfinished_run() {
     test_scenario::next_tx(&mut ts, @0x1);
     test_scenario::end(ts);
 }
+
+#[test]
+fun floor_generator_matches_ts_parity_digest() {
+    // Same constant as `scripts/parity.ts`; `npm run parity` recomputes it in TS.
+    let mut ts = test_scenario::begin(@0x1);
+    let ctx = test_scenario::ctx(&mut ts);
+    let run = run_map::new_run_for_testing(0, 0, 20261129, ctx);
+    assert!(run_map::floor_digest_for_testing(&run) == 6757756921365612852, 0);
+    run_map::destroy_for_testing(run);
+    test_scenario::end(ts);
+}
+
