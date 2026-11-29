@@ -173,6 +173,80 @@ kills: 74
 last tx: HswX32kc5QgmU36cwLLsWCAUcbQTRdoD1D5PKzxu4YdA
 ```
 
+## 6.4 Testnet 完整局（已验收）
+
+用 `scripts/chain-run.mjs` 在 Testnet 旧包 `0xb834…6fd2` 上跑通两整局，验证 20 层 + 徽章 + forge 全链路。
+
+驱动方式：
+
+```bash
+PK=<suiprivkey…> node scripts/chain-run.mjs 0 0
+```
+
+- 读链上状态走 Sui CLI（`sui client object`），写交易走 `@mysten/sui` gRPC；
+- 每层一笔 `run_map::complete_floor_parts_safe`，动作由当前链上对象现算：先翻可达的宝箱/彩蛋（免费资源），低于 80% 血喝药、低于 35% 血再补药，MP ≥ 8 时用技能（8 MP / 10 倍伤害，基本一击必杀且不吃反击），剩下按最小伤害补普攻，保证同层清怪；
+- 20 层共用 18 笔楼层交易，`phase = 1 (FINISHED)`、`kills = 74`。
+
+### 前置：把 faucet 的 address balance 变成 Coin
+
+公共 faucet 只往 **address balance** 打钱，而 CLI 的 gas 选择只认 Coin 对象，直接 `sui client ptb` 会报 `insufficient SUI balance`。
+解法是用 SDK 构造 `coin::redeem_funds`：
+
+```js
+tx.setGasPayment([]);            // 空 gas payment = 用 address balance 付 gas
+tx.moveCall({
+  target: '0x2::coin::redeem_funds',
+  typeArguments: ['0x2::sui::SUI'],
+  arguments: [tx.withdrawal({ amount: 900_000_000 })],
+});
+```
+
+提出来的是一个真实 `Coin<SUI>`，之后 CLI 才能正常发布/执行。
+
+### 验收记录
+
+| 项目 | 值 |
+| --- | --- |
+| 包 | `0xb8343d2ab980a674879c1c99287fed0f82f22c51968f6a3a829d52943f0e6fd2` |
+| 第 1 局 | run `0xab1f…64f5`，floor 20，phase 1，kills 74，hp 302 |
+| 第 2 局 | run `0x2409…32dd`，floor 20，phase 1，kills 74，hp 303 |
+| 第 2 局 start | `6k6kdhpJTneBhpBdu3YmryB8AqB65CWdgCRmkoraTPrd` |
+| 徽章 | 两局各 1 枚 `badge::Badge`，`kind = 3`、`season = 1` |
+| forge | `33jzL92WS777y7cPUWqKsU38wXRqXsHHQ4cp4K5akCxm` |
+| 装备 | `equipment::Equipment` `0x2f7c…b384`，slot 0 / item 0 / season 1 / forged_at_ms 1795939885462 |
+
+第 2 局 20 层交易 digest：
+
+```text
+1  G3ysx8vzHb4q2YfBMFdjvoJmsQJvexZdjvW52G5mob5o
+2  9Cyr53yi5z4C7H2QMAS5tkmPvTs46bMpCs1V2waHbv81
+3  DmHJ8UrHgkAH1YhBKAdbPKtqKMongN532NVGEPM7KfPu
+4  HniCzAQ7PSvAfCrLgAE7yF5E5RcwBYbbFJempAAtKKmV
+5  9PMRibdiuuQJadaFU8uPU7AxBEm7FyeRQb8T8RrLRyAm
+6  2j17f4NHYSrC47uEi83z22ePeheJkaSvPNBSLUks8A5N
+7  68g7KuU59jyxTCLEtiAodoGSt91Z4bzuWt6tSrAsGvnx
+8  8nacHrfbnM7frmDw8BFk4HCGbdPPwJUBss8M5bFJb38Z
+9  xXmKUrMunrBkmYSkPkpAdEWeBUqh2TWfan4wrYDsepE
+10 Bd69hXes18ie6sx1pYNQxXF96tV7gnWU3Y95XTQ5phVt
+11 9NSMYaPGZVYupGJu7GvbocUbKzhuTYeutmo7MmfFVWHL
+12 8PhbVYnpKTL3f595s7dFbr2ei5BmLjRnthM3GXfqqkqf
+13 8Sip3dfjdE7ETioaDNarDk6Q7kYrAoQv6cqRahzJeUWs
+14 DhFnb98iUSzgLt9MzDX6TUYkshWgzWsx9VtBoq8CuRHD
+15 Gh1pS2Y9kvmM3drP1LXdLdQMctCkGLBz11ABdCdCkGKb
+16 FJcQzc3w7fqPtZGQTaZtU2XFC556Qo99NB7Z6Yo3VMXu
+17 jhQjWnJ5iaLWPqvk7c79M9opwe43qiATadgEjVFsATH
+18 Fp5wvjbJLk4sGg1Zv7gRdTX7bigtRM33bpqGMq4ZKdXz
+19 7J38Z4SRWiAUZBZ4wTFAZCRdoqNJVdmWRHgKyZLSczqf
+20 GsGHPeYrsQve7EL1BVkC9x3z9BssdmTz3SsZQBoboX1L
+```
+
+### 这轮暴露的问题
+
+1. `badge::Badge.minted_at_ms` 恒为 `0`：`mint_run_badge` 不接 `Clock`，徽章没有铸造时间。
+2. `run_map.shield` 只增不减，是死字段；`use_item(value=2)` 和护盾卷轴都没有实际减伤效果。
+3. `Monster.counter_rate` 未被 `attack` 读取，精英/Boss 的反击率和普通怪一样。
+4. 数值仍偏紧：不做资源翻格、不喝药、不用技能的朴素打法会在第 3 层 `EPlayerDead`（abort 6）。当前能通关靠的是"免费翻宝箱 + 药水 + 8MP 技能"的组合，这本身就说明平衡没留余量。
+
 ## 7. 已知限制
 
 1. **Move 回放仍是 bench 版本**
@@ -204,9 +278,11 @@ last tx: HswX32kc5QgmU36cwLLsWCAUcbQTRdoD1D5PKzxu4YdA
 - zkLogin + Testnet 交易；
 - Move 基础模块 + 单元测试；
 - Vercel 自动部署；
-- UI/战斗反馈。
+- UI/战斗反馈；
+- **Testnet 20 层完整局 ×2（`phase = FINISHED`），徽章 mint + 双徽章 forge 出 Equipment 均已上链成功**（见 §6.4）。
 
 未完成：
 
-- 真实 5×6 Move 回放；
-- zkLogin 地址上的 NFT/forge 前端闭环。
+- 真实 5×6 Move 回放（`complete_floor_parts_safe` 仍是容错变体，本地格索引与链上不一致）；
+- zkLogin 地址上的 NFT/forge 前端闭环；
+- 按 `DESIGN_CONFLICTS.md` v1.0 的 22 次签名链路（`start_run` + 20 层 + `finish_run`）、`BadgeRegistry` 去重与 8 个 Boss 词条尚未落到链上。
