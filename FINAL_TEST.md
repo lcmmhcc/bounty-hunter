@@ -127,6 +127,16 @@ match:   true
 
 说明动作日志已经足以复现本地一局；`src/game/moveReplay.ts` 已把它编码成 Move `Action { kind, target, value }`，745 个本地动作对应 745 个 Move Action。
 
+## 6.2 链上部署现状
+
+- `run_map` 已通过本地 15 个 Move 测试；
+- 前端已能构造 `run_map::start_run` / `run_map::complete_floor` 交易；
+- Devnet/Testnet 的 CLI gas 仍只看到 **address balance**，没有 gas Coin object；
+- Testnet faucet 也只把 SUI 发到 address balance，交易仍报 `InsufficientGas`；
+- Devnet 用 SDK 签名执行时出现 `VMVerificationOrDeserializationError`。
+
+因此 `run_map` 还未成功部署，真实 745 actions 回放尚未上链。
+
 ## 7. 已知限制
 
 1. **Move 回放仍是 bench 版本**
