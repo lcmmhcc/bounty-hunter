@@ -139,6 +139,8 @@ match:   true
 
 补充：也尝试用 zkLogin 地址的 Coin<SUI> 作为 gas 发布独立 `run_map` 包；CLI 能生成带 gas coin 的未签名交易，但执行仍报 `InsufficientGas`，并消耗了 zkLogin 地址部分 gas（剩余约 0.15 SUI）。不再继续消耗。
 
+进一步验证：地址余额 gasless 交易只支持 `MoveCall / MergeCoins / SplitCoins`，**不支持 Publish**；且 SUI 作为 fund type 也不允许进入 gasless 交易。因此当前工具链无法把 address balance 转成可用 gas coin，也无法用 gasless 发布新包。
+
 ## 7. 已知限制
 
 1. **Move 回放仍是 bench 版本**
