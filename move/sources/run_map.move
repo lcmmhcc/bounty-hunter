@@ -1,0 +1,575 @@
+// Copyright (c) Abyss Bounty
+// Full 5x6 map state + deterministic action replay (first implementation pass).
+//
+// This module is intentionally self-contained so the old benchmark `run` module
+// keeps working while the real replay engine is brought online.
+
+module bounty_hunter::run_map;
+
+use sui::event;
+use sui::random::{Self, Random};
+
+const MAX_FLOOR: u8 = 20;
+const TILE_COUNT: u64 = 30;
+const MONSTER_COUNT: u64 = 4;
+const MAX_ACTIONS: u64 = 1024;
+
+const STATUS_ACTIVE: u8 = 0;
+const STATUS_FINISHED: u8 = 1;
+
+const TILE_EMPTY: u8 = 0;
+const TILE_START: u8 = 1;
+const TILE_STAIRS: u8 = 2;
+const TILE_CHEST: u8 = 3;
+const TILE_EGG: u8 = 4;
+const TILE_MONSTER: u8 = 5;
+
+const ACTION_REVEAL: u8 = 1;
+const ACTION_ATTACK: u8 = 2;
+const ACTION_SKILL: u8 = 3;
+const ACTION_ITEM: u8 = 4;
+const ACTION_DESCEND: u8 = 5;
+
+const EInvalidAction: u64 = 1;
+const EInvalidTile: u64 = 2;
+const EInvalidTarget: u64 = 3;
+const EDeadTarget: u64 = 4;
+const ENoMp: u64 = 5;
+const EPlayerDead: u64 = 6;
+const ENotCleared: u64 = 7;
+const EWrongPlayer: u64 = 8;
+const EFinished: u64 = 9;
+const ETooManyActions: u64 = 10;
+const EBlocked: u64 = 12;
+
+public struct Action has copy, drop, store {
+    kind: u8,
+    target: u8,
+    value: u64,
+}
+
+public struct Tile has copy, drop, store {
+    kind: u8,
+    revealed: bool,
+    monster: u8,
+    gold: u64,
+    potion: bool,
+}
+
+public struct Monster has copy, drop, store {
+    hp: u64,
+    max_hp: u64,
+    atk: u64,
+    phys_res: u64,
+    magic_res: u64,
+    kind: u8, // 0 normal, 1 ranged, 2 elite, 3 boss
+    alive: bool,
+    active: bool,
+    stunned: u8,
+    burn: u8,
+    has_key: bool,
+    interval: u8,
+    next_turn: u8,
+    counter_rate: u64,
+    attack_type: u8, // 0 physical, 1 magic, 2 true
+}
+
+public struct RunMap has key {
+    id: UID,
+    player: address,
+    floor: u8,
+    seed: u64,
+    rng: u64,
+    target_dungeon: u8,
+    class: u8,
+    hp: u64,
+    max_hp: u64,
+    mp: u64,
+    max_mp: u64,
+    atk: u64,
+    mag: u64,
+    phys_res: u64,
+    magic_res: u64,
+    gold: u64,
+    potions: u64,
+    keys: u64,
+    shield: u64,
+    passive_used: bool,
+    tiles: vector<Tile>,
+    monsters: vector<Monster>,
+    selected: u8,
+    kills: u64,
+    floor_kills: u64,
+    turns: u64,
+    pending_talent: bool,
+    talents: vector<u8>,
+    phase: u8, // 0 explore, 1 victory, 2 defeat
+    boss_arena: bool,
+    elite_arena: bool,
+    actions_hash: vector<u8>,
+}
+
+public struct FloorStarted has copy, drop {
+    run_id: ID,
+    floor: u8,
+    seed: u64,
+}
+
+public struct FloorCompleted has copy, drop {
+    run_id: ID,
+    floor: u8,
+    kills: u64,
+    turns: u64,
+    next_floor: u8,
+    seed: u64,
+}
+
+#[allow(lint(public_random))]
+public fun start_run(class: u8, target_dungeon: u8, random: &Random, ctx: &mut TxContext) {
+    let seed = random::new_generator(random, ctx).generate_u64();
+    start_run_with_seed(class, target_dungeon, seed, ctx);
+}
+
+public fun start_run_with_seed(class: u8, target_dungeon: u8, seed: u64, ctx: &mut TxContext) {
+    assert!(class < 3, EInvalidAction);
+    assert!(target_dungeon < 3, EInvalidAction);
+    let run = new_run(class, target_dungeon, seed, ctx);
+    transfer::transfer(run, tx_context::sender(ctx));
+}
+
+fun new_run(class: u8, target_dungeon: u8, seed: u64, ctx: &mut TxContext): RunMap {
+    let (hp, mp, atk, mag, phys_res, magic_res) = class_stats(class);
+    let mut run = RunMap {
+        id: object::new(ctx),
+        player: tx_context::sender(ctx),
+        floor: 1,
+        seed,
+        rng: floor_seed(seed, 1),
+        target_dungeon,
+        class,
+        hp,
+        max_hp: hp,
+        mp,
+        max_mp: mp,
+        atk,
+        mag,
+        phys_res,
+        magic_res,
+        gold: 40,
+        potions: 3,
+        keys: 0,
+        shield: 0,
+        passive_used: false,
+        tiles: vector[],
+        monsters: vector[],
+        selected: 255,
+        kills: 0,
+        floor_kills: 0,
+        turns: 0,
+        pending_talent: false,
+        talents: vector[],
+        phase: STATUS_ACTIVE,
+        boss_arena: false,
+        elite_arena: false,
+        actions_hash: vector[],
+    };
+    create_tiles(&mut run, 1);
+    run
+}
+
+fun class_stats(class: u8): (u64, u64, u64, u64, u64, u64) {
+    if (class == 0) { (136, 32, 17, 8, 10, 5) }
+    else if (class == 1) { (110, 38, 14, 10, 6, 5) }
+    else { (106, 66, 12, 18, 4, 10) }
+}
+
+// LCG matching the TypeScript engine.
+fun next_u32(run: &mut RunMap): u64 {
+    let mask: u128 = 0xFFFFFFFF;
+    let value = ((run.rng as u128) * 1664525 + 1013904223) & mask;
+    run.rng = value as u64;
+    value as u64
+}
+
+fun next_float(run: &mut RunMap): u64 {
+    (next_u32(run) * 1000000) / 4294967296
+}
+
+fun pick(run: &mut RunMap, len: u64): u64 {
+    (next_float(run) * len) / 1000000
+}
+
+fun floor_seed(seed: u64, floor: u8): u64 {
+    let mask: u128 = 0xFFFFFFFF;
+    let mut h = ((seed as u128) ^ ((floor as u128) * 0x9e3779b1)) & mask;
+    h = ((h ^ (h >> 16)) * 0x85ebca6b) & mask;
+    h = ((h ^ (h >> 13)) * 0xc2b2ae35) & mask;
+    h = (h ^ (h >> 16)) & mask;
+    h as u64
+}
+
+fun create_tiles(run: &mut RunMap, floor: u8) {
+    run.tiles = vector[];
+    run.monsters = vector[];
+    run.selected = 255;
+    let mut i: u64 = 0;
+    while (i < TILE_COUNT) {
+        vector::push_back(&mut run.tiles, Tile {
+            kind: TILE_EMPTY,
+            revealed: false,
+            monster: 255,
+            gold: 0,
+            potion: false,
+        });
+        i = i + 1;
+    };
+    let start = 25;
+    set_tile_kind(run, start, TILE_START);
+    set_revealed(run, start, true);
+
+    // stairs
+    let mut stairs = pick(run, TILE_COUNT);
+    while (stairs == start) { stairs = pick(run, TILE_COUNT); };
+    set_tile_kind(run, stairs, TILE_STAIRS);
+
+    // chest, avoid stairs/start
+    let mut chest = pick(run, TILE_COUNT);
+    while (chest == start || chest == stairs) { chest = pick(run, TILE_COUNT); };
+    set_tile_kind(run, chest, TILE_CHEST);
+    set_tile_gold(run, chest, 12 + (floor as u64) * 2);
+
+    // egg, avoiding used tiles
+    let mut egg = pick(run, TILE_COUNT);
+    while (egg == start || egg == stairs || egg == chest) { egg = pick(run, TILE_COUNT); };
+    set_tile_kind(run, egg, TILE_EGG);
+    set_tile_gold(run, egg, 8 + (floor as u64) * 3);
+
+    // 4 monsters outside Chebyshev distance 2 from start
+    let mut m: u64 = 0;
+    while (m < MONSTER_COUNT) {
+        let mut idx = pick(run, TILE_COUNT);
+        let mut tries: u64 = 0;
+        while ((idx == start || idx == stairs || idx == chest || idx == egg
+            || tile_kind_at(run, idx) != TILE_EMPTY
+            || chebyshev(idx, start) <= 2) && tries < 200) {
+            idx = pick(run, TILE_COUNT);
+            tries = tries + 1;
+        };
+        if (tries < 200) {
+            let kind: u8 = if (floor == 10 && m == 0) 2 else if (m == 1) 1 else 0;
+            let hp = if (kind == 2) 110 + (floor as u64) * 6 else 40 + (floor as u64 % 4) * 12;
+            vector::push_back(&mut run.monsters, Monster {
+                hp,
+                max_hp: hp,
+                atk: if (kind == 2) 18 + (floor as u64) else 12 + (floor as u64) * 7 / 10,
+                phys_res: if (kind == 2) 35 else (m % 3) * 15,
+                magic_res: if (kind == 2) 15 else ((m + 1) % 3) * 15,
+                kind,
+                alive: true,
+                active: false,
+                stunned: 0,
+                burn: 0,
+                has_key: m == 0 || (kind == 1 && floor % 3 == 0),
+                interval: if (kind == 1) 2 else 0,
+                next_turn: 0,
+                counter_rate: if (kind == 2) 75 else 55,
+                attack_type: if (m % 4 == 1) 1 else 0,
+            });
+            set_tile_monster(run, idx, m as u8);
+            set_tile_kind(run, idx, TILE_MONSTER);
+        };
+        m = m + 1;
+    };
+    run.floor_kills = 0;
+    event::emit(FloorStarted { run_id: object::id(run), floor, seed: run.seed });
+}
+
+fun chebyshev(a: u64, b: u64): u64 {
+    let ax = a % 5;
+    let ay = a / 5;
+    let bx = b % 5;
+    let by = b / 5;
+    let dx = if (ax > bx) ax - bx else bx - ax;
+    let dy = if (ay > by) ay - by else by - ay;
+    if (dx > dy) dx else dy
+}
+
+fun tile_kind_at(run: &RunMap, idx: u64): u8 {
+    vector::borrow(&run.tiles, idx).kind
+}
+
+fun set_tile_kind(run: &mut RunMap, idx: u64, kind: u8) {
+    let tile = vector::borrow_mut(&mut run.tiles, idx);
+    tile.kind = kind;
+}
+
+fun set_revealed(run: &mut RunMap, idx: u64, value: bool) {
+    let tile = vector::borrow_mut(&mut run.tiles, idx);
+    tile.revealed = value;
+}
+
+fun set_tile_monster(run: &mut RunMap, idx: u64, monster: u8) {
+    let tile = vector::borrow_mut(&mut run.tiles, idx);
+    tile.monster = monster;
+}
+
+fun set_tile_gold(run: &mut RunMap, idx: u64, gold: u64) {
+    let tile = vector::borrow_mut(&mut run.tiles, idx);
+    tile.gold = gold;
+}
+
+fun has_revealed_neighbor(run: &RunMap, idx: u64): bool {
+    let x = idx % 5;
+    let y = idx / 5;
+    let mut i: u64 = 0;
+    while (i < TILE_COUNT) {
+        let t = vector::borrow(&run.tiles, i);
+        if (t.revealed) {
+            let tx = i % 5;
+            let ty = i / 5;
+            let dx = if (x > tx) x - tx else tx - x;
+            let dy = if (y > ty) y - ty else ty - y;
+            if (dx + dy == 1) return true;
+        };
+        i = i + 1;
+    };
+    false
+}
+
+fun is_blocked(run: &RunMap, idx: u64): bool {
+    let x = idx % 5;
+    let y = idx / 5;
+    let mut i: u64 = 0;
+    while (i < MONSTER_COUNT) {
+        let m = vector::borrow(&run.monsters, i);
+        if (m.alive) {
+            let mut t: u64 = 0;
+            while (t < TILE_COUNT) {
+                let tile = vector::borrow(&run.tiles, t);
+                if (tile.revealed && tile.monster == i as u8) {
+                    let tx = t % 5;
+                    let ty = t / 5;
+                    let dx = if (x > tx) x - tx else tx - x;
+                    let dy = if (y > ty) y - ty else ty - y;
+                    if ((if (dx > dy) dx else dy) == 1) return true;
+                };
+                t = t + 1;
+            };
+        };
+        i = i + 1;
+    };
+    false
+}
+
+fun can_reveal(run: &RunMap, idx: u64): bool {
+    let tile = vector::borrow(&run.tiles, idx);
+    !tile.revealed && has_revealed_neighbor(run, idx) && !is_blocked(run, idx)
+}
+
+fun reveal(run: &mut RunMap, idx: u64) {
+    assert!(idx < TILE_COUNT, EInvalidTile);
+    assert!(can_reveal(run, idx), if (vector::borrow(&run.tiles, idx).revealed) EInvalidTile else EBlocked);
+    set_revealed(run, idx, true);
+    let tile = *vector::borrow(&run.tiles, idx);
+    if (tile.kind == TILE_MONSTER) {
+        run.selected = tile.monster;
+        let m = vector::borrow_mut(&mut run.monsters, tile.monster as u64);
+        m.active = true;
+        m.next_turn = (run.turns as u8) + m.interval;
+    } else if (tile.kind == TILE_CHEST) {
+        run.gold = run.gold + tile.gold;
+        if (next_u32(run) % 100 < 35) run.potions = run.potions + 1;
+        set_tile_kind(run, idx, TILE_EMPTY);
+    } else if (tile.kind == TILE_EGG) {
+        run.gold = run.gold + tile.gold;
+        if (next_u32(run) % 100 < 50) run.mp = min(run.max_mp, run.mp + 4);
+        set_tile_kind(run, idx, TILE_EMPTY);
+    };
+    advance_turn(run);
+}
+
+fun advance_turn(run: &mut RunMap) {
+    run.turns = run.turns + 1;
+    let mut i: u64 = 0;
+    while (i < MONSTER_COUNT) {
+        let m = vector::borrow_mut(&mut run.monsters, i);
+        if (m.alive && m.active) {
+            if (m.stunned > 0) { m.stunned = m.stunned - 1; }
+            else if (m.interval > 0 && run.turns % (m.interval as u64) == 0) {
+                let dmg = damage(m.atk, if (m.attack_type == 1) run.magic_res else run.phys_res);
+                run.hp = if (dmg >= run.hp) 0 else run.hp - dmg;
+            };
+        };
+        i = i + 1;
+    };
+    if (run.hp == 0) run.phase = 2;
+}
+
+fun attack(run: &mut RunMap, target: u8) {
+    assert!((target as u64) < MONSTER_COUNT, EInvalidTarget);
+    assert!(vector::borrow(&run.monsters, target as u64).alive, EDeadTarget);
+    let roll = next_u32(run);
+    let m = vector::borrow_mut(&mut run.monsters, target as u64);
+    let raw = run.atk + roll % 6;
+    let dmg = damage(raw, m.phys_res);
+    if (dmg >= m.hp) {
+        m.hp = 0;
+        m.alive = false;
+        run.kills = run.kills + 1;
+        run.floor_kills = run.floor_kills + 1;
+        if (m.has_key) run.keys = run.keys + 1;
+    } else {
+        m.hp = m.hp - dmg;
+        let counter = 8 + roll % 4;
+        let dealt = damage(counter, run.phys_res);
+        run.hp = if (dealt >= run.hp) 0 else run.hp - dealt;
+    };
+    advance_turn(run);
+}
+
+fun skill(run: &mut RunMap, target: u8, index: u64) {
+    let (mp, mult, magic) = skill_stats(run.class, index);
+    assert!(run.mp >= mp, ENoMp);
+    assert!(vector::borrow(&run.monsters, target as u64).alive, EDeadTarget);
+    let m = vector::borrow_mut(&mut run.monsters, target as u64);
+    run.mp = run.mp - mp;
+    let raw = (if (magic) run.mag else run.atk) * mult;
+    let res = if (magic) m.magic_res else m.phys_res;
+    let dmg = damage(raw, res);
+    if (dmg >= m.hp) {
+        m.hp = 0;
+        m.alive = false;
+        run.kills = run.kills + 1;
+        run.floor_kills = run.floor_kills + 1;
+        if (m.has_key) run.keys = run.keys + 1;
+    } else { m.hp = m.hp - dmg; };
+    advance_turn(run);
+}
+
+fun skill_stats(class: u8, index: u64): (u64, u64, bool) {
+    if (class == 0 && index == 0) { (12, 22, false) }
+    else if (class == 0) { (8, 10, false) }
+    else if (class == 1 && index == 0) { (10, 18, false) }
+    else if (class == 1) { (16, 12, false) }
+    else if (index == 0) { (12, 22, true) }
+    else { (12, 12, true) }
+}
+
+fun use_item(run: &mut RunMap, value: u64) {
+    if (value == 0) {
+        assert!(run.potions > 0, EInvalidAction);
+        run.potions = run.potions - 1;
+        run.hp = min(run.max_hp, run.hp + run.max_hp * 45 / 100);
+    } else {
+        run.shield = run.shield + run.max_hp * 25 / 100;
+    };
+    advance_turn(run);
+}
+
+#[allow(lint(public_random))]
+public fun complete_floor(run: &mut RunMap, actions: vector<Action>, random: &Random, ctx: &mut TxContext) {
+    let next_seed = random::new_generator(random, ctx).generate_u64();
+    complete_floor_internal(run, actions, next_seed, ctx);
+}
+
+fun complete_floor_internal(run: &mut RunMap, actions: vector<Action>, next_seed: u64, ctx: &TxContext) {
+    assert!(run.player == tx_context::sender(ctx), EWrongPlayer);
+    assert!(run.phase == STATUS_ACTIVE, EFinished);
+    assert!(vector::length(&actions) <= MAX_ACTIONS, ETooManyActions);
+
+    let mut i = 0;
+    while (i < vector::length(&actions)) {
+        let a = actions[i];
+        if (a.kind == ACTION_REVEAL) { reveal(run, a.target as u64); }
+        else if (a.kind == ACTION_ATTACK) { attack(run, a.target); }
+        else if (a.kind == ACTION_SKILL) { skill(run, a.target, a.value); }
+        else if (a.kind == ACTION_ITEM) { use_item(run, a.value); }
+        else if (a.kind == ACTION_DESCEND) { /* validated after clear */ }
+        else { abort EInvalidAction };
+        assert!(run.hp > 0, EPlayerDead);
+        i = i + 1;
+    };
+
+    assert!(run.floor_kills == MONSTER_COUNT, ENotCleared);
+    event::emit(FloorCompleted {
+        run_id: object::id(run),
+        floor: run.floor,
+        kills: run.kills,
+        turns: run.turns,
+        next_floor: if (run.floor == MAX_FLOOR) 0 else run.floor + 1,
+        seed: next_seed,
+    });
+
+    if (run.floor == MAX_FLOOR) {
+        run.phase = STATUS_FINISHED;
+        run.seed = next_seed;
+    } else {
+        run.floor = run.floor + 1;
+        run.seed = next_seed;
+        run.rng = floor_seed(next_seed, run.floor);
+        run.mp = min(run.max_mp, run.mp + 5);
+        run.keys = 0;
+        run.player_hp_heal();
+        let next_floor = run.floor;
+        create_tiles(run, next_floor);
+    };
+}
+
+fun player_hp_heal(run: &mut RunMap) {
+    run.hp = min(run.max_hp, run.hp + run.max_hp * 28 / 100);
+    run.max_hp = run.max_hp + 6;
+    run.max_mp = run.max_mp + 2;
+    run.atk = run.atk + 2;
+    run.mag = run.mag + 2;
+    run.passive_used = false;
+}
+
+fun damage(raw: u64, res: u64): u64 {
+    let d = raw * (100 - res) / 100;
+    if (d == 0) 1 else d
+}
+
+fun min(a: u64, b: u64): u64 { if (a < b) a else b }
+
+public fun floor(run: &RunMap): u8 { run.floor }
+public fun seed(run: &RunMap): u64 { run.seed }
+public fun hp(run: &RunMap): u64 { run.hp }
+public fun mp(run: &RunMap): u64 { run.mp }
+public fun kills(run: &RunMap): u64 { run.kills }
+public fun floor_kills(run: &RunMap): u64 { run.floor_kills }
+public fun keys(run: &RunMap): u64 { run.keys }
+public fun tile(run: &RunMap, idx: u64): Tile { *vector::borrow(&run.tiles, idx) }
+public fun monster(run: &RunMap, idx: u64): Monster { *vector::borrow(&run.monsters, idx) }
+public fun tile_count(_run: &RunMap): u64 { TILE_COUNT }
+public fun tile_revealed(run: &RunMap, idx: u64): bool { vector::borrow(&run.tiles, idx).revealed }
+public fun monster_count(_run: &RunMap): u64 { MONSTER_COUNT }
+public fun status(run: &RunMap): u8 { run.phase }
+
+public fun reveal_action(target: u8): Action { Action { kind: ACTION_REVEAL, target, value: 0 } }
+public fun attack_action(target: u8): Action { Action { kind: ACTION_ATTACK, target, value: 0 } }
+public fun skill_action(target: u8, index: u64): Action { Action { kind: ACTION_SKILL, target, value: index } }
+public fun item_action(value: u64): Action { Action { kind: ACTION_ITEM, target: 0, value } }
+public fun descend_action(): Action { Action { kind: ACTION_DESCEND, target: 0, value: 0 } }
+
+#[test_only]
+public fun new_run_for_testing(class: u8, target_dungeon: u8, seed: u64, ctx: &mut TxContext): RunMap {
+    new_run(class, target_dungeon, seed, ctx)
+}
+
+#[test_only]
+public fun destroy_for_testing(run: RunMap) {
+    let RunMap { id, .. } = run;
+    object::delete(id);
+}
+
+#[test_only]
+public fun complete_floor_for_testing(run: &mut RunMap, actions: vector<Action>, next_seed: u64, ctx: &TxContext) {
+    complete_floor_internal(run, actions, next_seed, ctx);
+}
+
+#[test_only]
+public fun set_monster_hp_for_testing(run: &mut RunMap, idx: u64, hp: u64) {
+    let m = vector::borrow_mut(&mut run.monsters, idx);
+    m.hp = hp;
+    m.max_hp = hp;
+}
