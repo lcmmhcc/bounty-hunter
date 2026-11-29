@@ -142,7 +142,7 @@ match:   true
     `0xcc2c403a06a57301353ccf22adf0fbf4e9001d0f1f90757059284155e1299f91`
   - 真实 `complete_floor_parts` 已成功执行（4 只怪，17 个动作）：
     `WL6qNcqdRz2Bvj5Z5QyE28pfBBEg8hRK8hkoTs2z8tc`
-  - 链上状态已推进到第 3 层。
+  - 链上状态已推进到第 4 层（已完成 3 层真实回放）。
 
 因此 `run_map` 还未成功部署，真实 745 actions 回放尚未上链。
 
