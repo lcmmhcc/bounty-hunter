@@ -141,6 +141,8 @@ match:   true
 
 进一步验证：地址余额 gasless 交易只支持 `MoveCall / MergeCoins / SplitCoins`，**不支持 Publish**；且 SUI 作为 fund type 也不允许进入 gasless 交易。因此当前工具链无法把 address balance 转成可用 gas coin，也无法用 gasless 发布新包。
 
+还尝试了 Enoki sponsored transaction 路径；浏览器调用 sponsor 端点返回 `Failed to fetch`，无法完成赞助发布。
+
 ## 7. 已知限制
 
 1. **Move 回放仍是 bench 版本**
