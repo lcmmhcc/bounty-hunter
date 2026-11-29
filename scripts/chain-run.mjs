@@ -15,8 +15,8 @@ import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 import { decodeSuiPrivateKey } from '@mysten/sui/cryptography';
 import { SuiGrpcClient } from '@mysten/sui/grpc';
 
-const PKG = process.env.RUN_MAP_PACKAGE_ID ?? '0x1e97aab3a9fe1fc13e9ba7edf9709e66ed3d74d96ee1acbf7daa3b0408cd40fa';
-const REGISTRY = process.env.BADGE_REGISTRY_ID ?? '0x8a3e0f09a52c95d95d687272d79c9b81ac235ea76ca828d4b95a69e6f546c325';
+const PKG = process.env.RUN_MAP_PACKAGE_ID ?? '0x35e4724a635fee743ffa2e9bf5083dca4ca50f1e44a43b45c1d01184636e1263';
+const REGISTRY = process.env.BADGE_REGISTRY_ID ?? '0xad1feaf347a18ef4446f0e05b35b007a4a5f2c2c0f470e259df9ed1f308cbe15';
 const SUI = process.env.SUI_BIN ?? '/tmp/sui-bin/sui';
 const SUI_HOME = process.env.SUI_HOME ?? '/tmp/sui-home';
 const CLOCK = '0x8';
@@ -178,19 +178,28 @@ function createdBadge(digest) {
 
 function floorTx(runId, plan) {
   const tx = new Transaction();
-  tx.moveCall({
-    target: `${PKG}::run_map::complete_floor_parts_safe`,
-    arguments: [
-      tx.object(runId),
-      tx.pure.vector('u8', plan.kinds),
-      tx.pure.vector('u8', plan.targets),
-      tx.pure.vector('u64', plan.values),
-      tx.object(CLOCK),
-    ],
-  });
+  const run = tx.object(runId);
+  const total = plan.kinds.length;
+  const size = Math.max(1, Math.ceil(total / 3));
+  for (let i = 0; i < 3; i += 1) {
+    const from = i * size;
+    const to = Math.min(total, (i + 1) * size);
+    if (from >= to) continue;
+    tx.moveCall({
+      target: `${PKG}::run_map::complete_floor_part_safe`,
+      arguments: [
+        run,
+        tx.pure.vector('u8', plan.kinds.slice(from, to)),
+        tx.pure.vector('u8', plan.targets.slice(from, to)),
+        tx.pure.vector('u64', plan.values.slice(from, to)),
+      ],
+    });
+  }
+  tx.moveCall({ target: `${PKG}::run_map::complete_floor_finish`, arguments: [run, tx.object(CLOCK)] });
   return tx;
 }
 
+const maxFloor = Number(process.env.MAX_FLOORS ?? 20);
 const classId = Number(process.argv[2] ?? 0);
 const dungeon = Number(process.argv[3] ?? 0);
 console.log(`sender ${sender}`);
@@ -218,6 +227,10 @@ for (let attempt = 0; attempt < 80; attempt += 1) {
       const badgeId = createdBadge(claim.digest);
       console.log(`finish_run digest ${claim.digest} badge ${badgeId ?? 'none'}`);
     }
+    break;
+  }
+  if (floor > maxFloor) {
+    console.log(`stopping at floor ${floor} (MAX_FLOORS=${maxFloor})`);
     break;
   }
   const required = (flags & 12) !== 0 ? 1 : 4;

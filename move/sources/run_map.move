@@ -708,19 +708,8 @@ public fun complete_floor_parts(
     random: &Random,
     ctx: &mut TxContext,
 ) {
-    let len = vector::length(&kinds);
-    assert!(len == vector::length(&targets) && len == vector::length(&values), EInvalidAction);
-    let mut actions = vector[];
-    let mut i = 0;
-    while (i < len) {
-        vector::push_back(&mut actions, Action {
-            kind: *vector::borrow(&kinds, i),
-            target: *vector::borrow(&targets, i),
-            value: *vector::borrow(&values, i),
-        });
-        i = i + 1;
-    };
-    complete_floor_internal(run, actions, random::new_generator(random, ctx).generate_u64(), ctx, false);
+    apply_parts(run, kinds, targets, values, false, ctx);
+    finish_floor(run, random::new_generator(random, ctx).generate_u64(), ctx);
 }
 
 #[allow(lint(public_random))]
@@ -732,19 +721,36 @@ public fun complete_floor_parts_safe(
     random: &Random,
     ctx: &mut TxContext,
 ) {
-    let len = vector::length(&kinds);
-    assert!(len == vector::length(&targets) && len == vector::length(&values), EInvalidAction);
-    let mut actions = vector[];
-    let mut i = 0;
-    while (i < len) {
-        vector::push_back(&mut actions, Action {
-            kind: *vector::borrow(&kinds, i),
-            target: *vector::borrow(&targets, i),
-            value: *vector::borrow(&values, i),
-        });
-        i = i + 1;
-    };
-    complete_floor_internal(run, actions, random::new_generator(random, ctx).generate_u64(), ctx, true);
+    apply_parts(run, kinds, targets, values, true, ctx);
+    finish_floor(run, random::new_generator(random, ctx).generate_u64(), ctx);
+}
+
+/// One of the three replay segments of a floor. Segments carry no seed: the floor
+/// only advances in `complete_floor_finish`.
+public fun complete_floor_part(
+    run: &mut RunMap,
+    kinds: vector<u8>,
+    targets: vector<u8>,
+    values: vector<u64>,
+    ctx: &mut TxContext,
+) {
+    apply_parts(run, kinds, targets, values, false, ctx);
+}
+
+public fun complete_floor_part_safe(
+    run: &mut RunMap,
+    kinds: vector<u8>,
+    targets: vector<u8>,
+    values: vector<u64>,
+    ctx: &mut TxContext,
+) {
+    apply_parts(run, kinds, targets, values, true, ctx);
+}
+
+#[allow(lint(public_random))]
+public fun complete_floor_finish(run: &mut RunMap, random: &Random, ctx: &mut TxContext) {
+    let next_seed = random::new_generator(random, ctx).generate_u64();
+    finish_floor(run, next_seed, ctx);
 }
 
 #[allow(lint(public_random))]
@@ -753,7 +759,9 @@ public fun complete_floor(run: &mut RunMap, actions: vector<Action>, random: &Ra
     complete_floor_internal(run, actions, next_seed, ctx, false);
 }
 
-fun complete_floor_internal(run: &mut RunMap, actions: vector<Action>, next_seed: u64, ctx: &TxContext, safe: bool) {
+/// Apply one segment of a floor's replay. A floor is submitted as three segments
+/// plus `complete_floor_finish`, so a long action list never has to fit one call.
+fun apply_actions(run: &mut RunMap, actions: vector<Action>, safe: bool, ctx: &TxContext) {
     assert!(run.player == tx_context::sender(ctx), EWrongPlayer);
     assert!(!has_flag(run, FLAG_VICTORY) && !has_flag(run, FLAG_DEFEAT), EFinished);
     assert!(vector::length(&actions) <= MAX_ACTIONS, ETooManyActions);
@@ -777,7 +785,27 @@ fun complete_floor_internal(run: &mut RunMap, actions: vector<Action>, next_seed
         assert!(run.hp > 0, EPlayerDead);
         i = i + 1;
     };
+}
 
+fun apply_parts(run: &mut RunMap, kinds: vector<u8>, targets: vector<u8>, values: vector<u64>, safe: bool, ctx: &TxContext) {
+    let len = vector::length(&kinds);
+    assert!(len == vector::length(&targets) && len == vector::length(&values), EInvalidAction);
+    let mut actions = vector[];
+    let mut i = 0;
+    while (i < len) {
+        vector::push_back(&mut actions, Action {
+            kind: *vector::borrow(&kinds, i),
+            target: *vector::borrow(&targets, i),
+            value: *vector::borrow(&values, i),
+        });
+        i = i + 1;
+    };
+    apply_actions(run, actions, safe, ctx);
+}
+
+/// Close the floor: verify it is cleared, emit the event and roll the next one.
+fun finish_floor(run: &mut RunMap, next_seed: u64, ctx: &TxContext) {
+    assert!(run.player == tx_context::sender(ctx), EWrongPlayer);
     let required = if (has_flag(run, FLAG_ELITE) || has_flag(run, FLAG_BOSS)) 1 else MONSTER_COUNT;
     assert!(run.floor_kills == required, ENotCleared);
     event::emit(FloorCompleted {
@@ -806,6 +834,11 @@ fun complete_floor_internal(run: &mut RunMap, actions: vector<Action>, next_seed
         let next_floor = run.floor;
         enter_floor(run, next_floor);
     };
+}
+
+fun complete_floor_internal(run: &mut RunMap, actions: vector<Action>, next_seed: u64, ctx: &TxContext, safe: bool) {
+    apply_actions(run, actions, safe, ctx);
+    finish_floor(run, next_seed, ctx);
 }
 
 fun player_hp_heal(run: &mut RunMap) {
@@ -891,6 +924,11 @@ public fun finish_run(run: RunMap, registry: &mut BadgeRegistry, clock: &Clock, 
 #[test_only]
 public fun complete_floor_for_testing(run: &mut RunMap, actions: vector<Action>, next_seed: u64, ctx: &mut TxContext) {
     complete_floor_internal(run, actions, next_seed, ctx, false);
+}
+
+#[test_only]
+public fun complete_floor_finish_for_testing(run: &mut RunMap, next_seed: u64, ctx: &mut TxContext) {
+    finish_floor(run, next_seed, ctx);
 }
 
 #[test_only]

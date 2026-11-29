@@ -245,3 +245,22 @@ fun boss_affixes_pick_two_distinct_bits() {
     run_map::destroy_for_testing(b);
     test_scenario::end(ts);
 }
+
+#[test]
+fun three_parts_then_finish_clear_the_floor() {
+    let mut ts = test_scenario::begin(@0x1);
+    let ctx = test_scenario::ctx(&mut ts);
+    let mut run = run_map::new_run_for_testing(0, 0, 20261129, ctx);
+    let mut i = 0;
+    while (i < 4) {
+        run_map::set_monster_hp_for_testing(&mut run, i, 1);
+        i = i + 1;
+    };
+    run_map::complete_floor_part(&mut run, vector[2, 2], vector[0, 1], vector[0, 0], ctx);
+    run_map::complete_floor_part(&mut run, vector[2, 2], vector[2, 3], vector[0, 0], ctx);
+    run_map::complete_floor_part(&mut run, vector[], vector[], vector[], ctx);
+    run_map::complete_floor_finish_for_testing(&mut run, 4242, ctx);
+    assert!(run_map::floor(&run) == 2, 1);
+    run_map::destroy_for_testing(run);
+    test_scenario::end(ts);
+}

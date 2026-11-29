@@ -6,10 +6,10 @@ import type { MoveAction } from "../game/moveReplay";
  * Kept separate from the legacy testnet `run` package so the two can coexist
  * until the new engine is deployed and validated end-to-end.
  */
-export const RUN_MAP_PACKAGE_ID = "0x1e97aab3a9fe1fc13e9ba7edf9709e66ed3d74d96ee1acbf7daa3b0408cd40fa";
+export const RUN_MAP_PACKAGE_ID = "0x35e4724a635fee743ffa2e9bf5083dca4ca50f1e44a43b45c1d01184636e1263";
 
 /** Shared `badge::BadgeRegistry`, created by the package's `init` at publish time. */
-export const BADGE_REGISTRY_ID = "0x8a3e0f09a52c95d95d687272d79c9b81ac235ea76ca828d4b95a69e6f546c325";
+export const BADGE_REGISTRY_ID = "0xad1feaf347a18ef4446f0e05b35b007a4a5f2c2c0f470e259df9ed1f308cbe15";
 
 
 export function startRunMapTransaction(classId: number, dungeon: number, equipmentIds: string[] = []): Transaction {
@@ -38,18 +38,39 @@ export function startRunMapTransaction(classId: number, dungeon: number, equipme
   return tx;
 }
 
+/** Split a floor into the three replay segments the architecture calls for. */
+export function splitParts(actions: MoveAction[], parts = 3): MoveAction[][] {
+  const size = Math.max(1, Math.ceil(actions.length / parts));
+  const chunks: MoveAction[][] = [];
+  for (let i = 0; i < parts; i += 1) {
+    const chunk = actions.slice(i * size, (i + 1) * size);
+    if (chunk.length > 0) chunks.push(chunk);
+  }
+  return chunks;
+}
+
+/**
+ * One signature per floor: three `complete_floor_part_safe` segments followed by
+ * `complete_floor_finish`, which is the only call that advances the seed.
+ */
 export function completeFloorMapTransaction(runId: string, actions: MoveAction[]): Transaction {
   if (!RUN_MAP_PACKAGE_ID) throw new Error("VITE_RUN_MAP_PACKAGE_ID 未配置");
   const tx = new Transaction();
+  const run = tx.object(runId);
+  for (const chunk of splitParts(actions)) {
+    tx.moveCall({
+      target: `${RUN_MAP_PACKAGE_ID}::run_map::complete_floor_part_safe`,
+      arguments: [
+        run,
+        tx.pure.vector("u8", chunk.map((a) => a.kind)),
+        tx.pure.vector("u8", chunk.map((a) => a.target)),
+        tx.pure.vector("u64", chunk.map((a) => a.value)),
+      ],
+    });
+  }
   tx.moveCall({
-    target: `${RUN_MAP_PACKAGE_ID}::run_map::complete_floor_parts_safe`,
-    arguments: [
-      tx.object(runId),
-      tx.pure.vector("u8", actions.map((a) => a.kind)),
-      tx.pure.vector("u8", actions.map((a) => a.target)),
-      tx.pure.vector("u64", actions.map((a) => a.value)),
-      tx.object("0x8"),
-    ],
+    target: `${RUN_MAP_PACKAGE_ID}::run_map::complete_floor_finish`,
+    arguments: [run, tx.object("0x8")],
   });
   return tx;
 }
