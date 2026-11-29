@@ -1,6 +1,4 @@
 import { EnokiFlow } from "@mysten/enoki";
-import type { SuiClient } from "@mysten/sui.js/client";
-import type { TransactionBlock } from "@mysten/sui.js/transactions";
 import { fromB64, toB64 } from "@mysten/sui.js/utils";
 
 const apiKey = import.meta.env.VITE_ENOKI_API_KEY as string | undefined;
@@ -86,13 +84,6 @@ export async function sponsorAndExecuteKind(kindBytes: Uint8Array): Promise<stri
   return sponsored.digest;
 }
 
-export async function sponsorAndExecute(tx: TransactionBlock, client: SuiClient) {
-  return getFlow().sponsorAndExecuteTransactionBlock({
-    network: "testnet",
-    transactionBlock: tx,
-    client,
-  });
-}
 
 export async function getZkLoginAddress(): Promise<string | null> {
   const keypair = await getZkLoginKeypair();
