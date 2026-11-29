@@ -551,6 +551,21 @@ floor 2 ok 4WMo58Ab…Cj
 
 `sui move test` **15/15**，新增用例走「两段攻击 + 一段空段 + finish」清掉第 1 层。
 
+## 6.17 两端词条对齐（2026-11-29）
+
+`0x1e97aab3` 起链上会在 `start_run` 生成 `boss_affixes`，但 TS 仍在第 20 层用另一套随机流抽旧词条——同一个 seed 会看到不同词条。这轮把两端对齐：
+
+- `BOSS_AFFIXES` 改成 `BOSS_ENCOUNTERS` §7.2 的 8 个，**下标即链上位**；
+- `rollBossAffixes(seed)` 复刻 `run_map` 的派生（`floor_seed(seed, 201)` → 取模 + 冲突进位），在 `startRun` 时确定，不再在 `createBossArena` 现场抽；
+- 三个单阶段能表达的效果在 TS 战斗里生效：
+  - 腐蚀领域：所有治疗 ×0.8（`healScale`，药剂与治疗卷轴都走）；
+  - 反击强化：反击伤害 ×1.1；
+  - 元素亲和：Boss 物抗 +15、魔抗 −10；
+- 开局日志直接播报本局词条，符合“进层可见”。
+
+对拍证据：seed `20261129` 两端都得到 bit 4 + bit 6（掩码 80，反击强化 + 嗜血），
+Move 单测 `boss_affixes_pick_two_distinct_bits` 里断言了 `mask_a == 80`。
+
 ## 7. 已知限制
 
 1. **Move 回放仍是 bench 版本**
