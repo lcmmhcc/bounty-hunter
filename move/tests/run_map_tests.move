@@ -223,3 +223,25 @@ fun start_run_with_equipment_applies_bonuses_and_returns_the_nfts() {
     equipment::destroy_for_testing(back2);
     test_scenario::end(ts);
 }
+
+#[test]
+fun boss_affixes_pick_two_distinct_bits() {
+    let mut ts = test_scenario::begin(@0x1);
+    let ctx = test_scenario::ctx(&mut ts);
+    let a = run_map::new_run_for_testing(0, 0, 20261129, ctx);
+    let b = run_map::new_run_for_testing(0, 2, 20261129, ctx);
+    let mask_a = run_map::boss_affixes(&a);
+    let mask_b = run_map::boss_affixes(&b);
+    assert!(mask_a != 0, 1);
+    assert!(mask_a == mask_b, 2); // derived from the seed, not the dungeon
+    let mut bits = 0;
+    let mut i: u8 = 0;
+    while (i < 8) {
+        if ((mask_a & (1 << i)) != 0) { bits = bits + 1; };
+        i = i + 1;
+    };
+    assert!(bits == 2, 3);
+    run_map::destroy_for_testing(a);
+    run_map::destroy_for_testing(b);
+    test_scenario::end(ts);
+}

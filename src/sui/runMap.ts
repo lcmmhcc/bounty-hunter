@@ -6,10 +6,10 @@ import type { MoveAction } from "../game/moveReplay";
  * Kept separate from the legacy testnet `run` package so the two can coexist
  * until the new engine is deployed and validated end-to-end.
  */
-export const RUN_MAP_PACKAGE_ID = "0x686f2f04961acae13ad1b4faa0a48452e9f43b44c09a0be465c95639050a2e20";
+export const RUN_MAP_PACKAGE_ID = "0x1e97aab3a9fe1fc13e9ba7edf9709e66ed3d74d96ee1acbf7daa3b0408cd40fa";
 
 /** Shared `badge::BadgeRegistry`, created by the package's `init` at publish time. */
-export const BADGE_REGISTRY_ID = "0xffe03ec25c81ed17dc42377e0f38bec3a95c2042d3823d6d8bf8ad20c2058b45";
+export const BADGE_REGISTRY_ID = "0x8a3e0f09a52c95d95d687272d79c9b81ac235ea76ca828d4b95a69e6f546c325";
 
 
 export function startRunMapTransaction(classId: number, dungeon: number, equipmentIds: string[] = []): Transaction {

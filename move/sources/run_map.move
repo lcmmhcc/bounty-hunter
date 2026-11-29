@@ -32,6 +32,12 @@ const FLAG_ELITE: u8 = 8;
 const FLAG_PASSIVE_USED: u8 = 16;
 const FLAG_PENDING_TALENT: u8 = 32;
 
+// Boss affix bits (BOSS_ENCOUNTERS §7.2). Only the ones a single-phase boss can
+// express are applied on chain: corrosion, stronger counters and elemental affinity.
+const AFFIX_CORROSION: u8 = 3;
+const AFFIX_COUNTER: u8 = 4;
+const AFFIX_ELEMENT: u8 = 5;
+
 const TILE_EMPTY: u8 = 0;
 const TILE_START: u8 = 1;
 const TILE_STAIRS: u8 = 2;
@@ -126,6 +132,7 @@ public struct RunMap has key {
     scrolls: vector<u8>,
     shop_bought: vector<u8>,
     loadout: u16,
+    boss_affixes: u16,
 }
 
 public struct FloorStarted has copy, drop {
@@ -251,6 +258,13 @@ public fun start_run_with_seed(class: u8, target_dungeon: u8, seed: u64, ctx: &m
 
 fun new_run(class: u8, target_dungeon: u8, seed: u64, ctx: &mut TxContext): RunMap {
     let (hp, mp, atk, mag, phys_res, magic_res) = class_stats(class);
+    // Two distinct affixes from the eight in BOSS_ENCOUNTERS, drawn off a separate
+    // stream so floor generation stays byte-identical to the TS parity digest.
+    let affix_rng = floor_seed(seed, 201);
+    let a0 = (affix_rng % 8) as u8;
+    let mut a1 = ((affix_rng / 8) % 8) as u8;
+    while (a1 == a0) { a1 = (a1 + 1) % 8; };
+    let affixes = ((1 as u16) << (a0 as u8)) | ((1 as u16) << (a1 as u8));
     let mut run = RunMap {
         id: object::new(ctx),
         player: tx_context::sender(ctx),
@@ -281,6 +295,7 @@ fun new_run(class: u8, target_dungeon: u8, seed: u64, ctx: &mut TxContext): RunM
         scrolls: vector[],
         shop_bought: vector[],
         loadout: 0,
+        boss_affixes: affixes,
     };
     create_tiles(&mut run, 1);
     run
@@ -541,7 +556,10 @@ fun attack(run: &mut RunMap, target: u8) {
         if (m.has_key) run.keys = run.keys + 1;
     } else {
         m.hp = m.hp - dmg;
-        let counter = 8 + roll % 4;
+        let mut counter = 8 + roll % 4;
+        if ((run.boss_affixes & (1 << AFFIX_COUNTER)) != 0) {
+            counter = counter * 110 / 100; // 反击强化：反击伤害 +10%
+        };
         let dealt = damage(counter, run.phys_res);
         run.hp = if (dealt >= run.hp) 0 else run.hp - dealt;
     };
@@ -580,7 +598,7 @@ fun use_item(run: &mut RunMap, value: u64) {
     if (value == 0) {
         assert!(run.potions > 0, EInvalidAction);
         run.potions = run.potions - 1;
-        run.hp = min(run.max_hp, run.hp + run.max_hp * 45 / 100);
+        run.hp = min(run.max_hp, run.hp + run.max_hp * heal_pct(run, 45) / 100);
     } else if (value == 2) {
         run.shield = run.shield + run.max_hp * 25 / 100;
     } else {
@@ -592,7 +610,7 @@ fun use_item(run: &mut RunMap, value: u64) {
         run.mp = run.mp - mp;
         vector::remove(&mut run.scrolls, idx);
         if (kind == 2) {
-            run.hp = min(run.max_hp, run.hp + run.max_hp * mult / 100);
+            run.hp = min(run.max_hp, run.hp + run.max_hp * heal_pct(run, mult) / 100);
         } else if (kind == 3) {
             run.shield = run.shield + run.max_hp * mult / 100;
         } else {
@@ -662,9 +680,17 @@ fun create_elite_arena(run: &mut RunMap) {
 fun create_boss_arena(run: &mut RunMap) {
     run.tiles = vector[];
     run.monsters = vector[];
+    let element: u16 = 1 << AFFIX_ELEMENT;
+    let mut phys = 25;
+    let mut magic = 20;
+    if ((run.boss_affixes & element) != 0) {
+        // 元素亲和：物抗 +15%、魔抗 -10%
+        phys = phys + 15;
+        magic = magic - 10;
+    };
     let hp = 520;
     vector::push_back(&mut run.monsters, Monster {
-        hp, max_hp: hp, atk: 34, phys_res: 25, magic_res: 20, kind: 3,
+        hp, max_hp: hp, atk: 34, phys_res: phys, magic_res: magic, kind: 3,
         alive: true, active: true, stunned: 0, burn: 0, has_key: false,
         interval: 3, next_turn: 3, counter_rate: 100, attack_type: 1,
     });
@@ -791,6 +817,11 @@ fun player_hp_heal(run: &mut RunMap) {
     set_flag(run, FLAG_PASSIVE_USED, false);
 }
 
+/// 腐蚀领域：所有治疗 -20%。
+fun heal_pct(run: &RunMap, pct: u64): u64 {
+    if ((run.boss_affixes & (1 << AFFIX_CORROSION)) != 0) pct * 80 / 100 else pct
+}
+
 fun damage(raw: u64, res: u64): u64 {
     let d = raw * (100 - res) / 100;
     if (d == 0) 1 else d
@@ -829,6 +860,7 @@ public fun shop_action(index: u8): Action { Action { kind: ACTION_SHOP, target: 
 public fun scrolls(run: &RunMap): u64 { vector::length(&run.scrolls) }
 public fun pending_talent(run: &RunMap): bool { has_flag(run, FLAG_PENDING_TALENT) }
 public fun loadout(run: &RunMap): u16 { run.loadout }
+public fun boss_affixes(run: &RunMap): u16 { run.boss_affixes }
 public fun atk(run: &RunMap): u64 { run.atk }
 public fun max_hp(run: &RunMap): u64 { run.max_hp }
 
