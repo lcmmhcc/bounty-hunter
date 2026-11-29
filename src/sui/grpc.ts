@@ -1,9 +1,16 @@
 import { SuiGrpcClient } from "@mysten/sui/grpc";
 import { Transaction } from "@mysten/sui/transactions";
 
+const suiNetwork = (import.meta.env.VITE_SUI_NETWORK as string | undefined) ?? "testnet";
+const grpcUrl =
+  (import.meta.env.VITE_SUI_GRPC_URL as string | undefined) ??
+  (suiNetwork === "devnet"
+    ? "https://fullnode.devnet.sui.io:443"
+    : "https://fullnode.testnet.sui.io:443");
+
 export const grpcClient = new SuiGrpcClient({
-  network: "testnet",
-  baseUrl: "https://fullnode.testnet.sui.io:443",
+  network: suiNetwork as "testnet" | "devnet" | "mainnet",
+  baseUrl: grpcUrl,
 });
 
 export function enokiSigner(keypair: {
