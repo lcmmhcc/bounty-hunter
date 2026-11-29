@@ -5,9 +5,10 @@
 ## 1. 前端构建
 
 ```text
-npm run build   ✅
-npm run lint    ✅ 0 warnings
+npm run build   ✅  (tsc --noEmit 干净；vite 产物 963 kB / gzip 296 kB)
 ```
+
+> 2026-11-29 复验：`tsc --noEmit` 通过、`vite build` 通过；`npm run lint` 本轮未跑。
 
 ## 2. 本地 20 层模拟
 
@@ -45,16 +46,17 @@ HOME=... /tmp/sui-bin/sui move test
 结果：
 
 ```text
-Test result: OK. Total tests: 15; passed: 15; failed: 0
+Test result: OK. Total tests: 8; passed: 8; failed: 0
 ```
 
-覆盖：
+覆盖（`move/sources` 现只剩 `run_map` / `badge` / `equipment` 三个模块）：
 
-- `run_map` 30 格地图、4 怪、翻格、seed、楼层推进、完整 20 层；
+- `run_map` 5×6=30 格地图、入口已翻、4 只怪；
+- 楼层推进与下一个 seed 生效；
+- 未清层时 `complete_floor` 被拒（`ENotCleared`）；
 - 10 层精英 / 20 层 Boss 单目标竞技场；
-- `run::complete_floor` 推进、非法目标、未清层拒绝；
-- `equipment::forge` 6 点成功、3 点拒绝、非法槽位拒绝；
-- settlement 有效回执、过期、他人、重放拒绝。
+- 连续推进 20 层直到 `FINISHED`；
+- `equipment::forge` 6 点成功、3 点拒绝、非法槽位拒绝。
 
 ## 4. zkLogin + Testnet
 
