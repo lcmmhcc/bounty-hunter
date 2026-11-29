@@ -566,6 +566,31 @@ floor 2 ok 4WMo58Ab…Cj
 对拍证据：seed `20261129` 两端都得到 bit 4 + bit 6（掩码 80，反击强化 + 嗜血），
 Move 单测 `boss_affixes_pick_two_distinct_bits` 里断言了 `mask_a == 80`。
 
+## 6.18 天赋池（C6，2026-11-29）
+
+原实现只有 3 张通用卡、允许重复，第 6 次选择必然重复或空池。改成：
+
+- **9 张卡**：6 张基础（猎杀本能 / 深渊体魄 / 灵能回路 / 守势训练 / 致命直觉 / 炼金配比）
+  + 3 张升级卡（对应前三张，需已选且未满级）；
+- **每次 3 个选项**：`talentPool` = 未选基础卡 + 未满级升级卡，`rollTalentOptions` 用本局 rng 抽 3 个，
+  选项存进 `run.talentOptions`，回放可复现；
+- **不重复**：基础卡选过就不再出现，但可被升级卡加成到 2 级；
+- 新增可生效的数值钩子：暴击、双抗、药剂/治疗卷轴效果（`potionScale`）；
+- `chooseTalent` 只接受 `talentOptions` 里的卡，其余直接忽略。
+
+验证：
+
+```text
+连续 6 次选择 → 每次都有 3 个选项
+picks: precision, focus, vitality, focus2, alchemy, guard
+talents: focus 升到 2 级，其余 1 级
+```
+
+`npm run sim` 仍能打穿 20 层（Boss 被击败），`npm run replay` `match: true`（706 个 Move action），
+`npm run lint` 0 warning，`npm run build` 通过。
+
+**未做**：C6 要求的是**每个职业**各自的 9 张卡，目前是共享卡池；职业专属卡需要按 `TALENT_DESIGN` §2.4 逐张补内容与效果钩子。
+
 ## 7. 已知限制
 
 1. **Move 回放仍是 bench 版本**
