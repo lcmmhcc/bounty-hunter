@@ -352,6 +352,27 @@ Move 单测新增 `floor_generator_matches_ts_parity_digest`（12/12 通过）�
 
 **还没做的**：客户端仍在用自己的 `turn.ts` 地图与动作索引，也仍过滤 `reveal`。要让「链上本层」真正跑通，下一步是让 UI 用 `genFloor` 的结果驱动棋盘（或至少把本地格/怪索引映射到 Move 索引），再切到 `complete_floor_parts`。
 
+## 6.9 客户端真实回放打通（2026-11-29）
+
+§6.7 的 `ENotCleared` 已解决。三处改动：
+
+1. `src/game/turn.ts` 的 `createTiles` 改为用 `genFloor(run.seed, floor)` 生成棋盘与怪物位置，
+   TS 的格索引/怪物索引从此和 Move 一一对应（§6.8 已证明两侧生成完全一致）；
+2. 提交时不再过滤 `reveal`：本地翻格动作也进 Move 回放；
+3. 提交前读一次链上 `RunMap`，用 `topUpAttacks` 给还活着的怪补刀（Move 的伤害带 roll，
+   本地动作可能差一刀），仍然走 `complete_floor_parts_safe`，多余的攻击会跳过死怪。
+
+真机验证（`localhost:5174`，zkLogin，Chrome 实际点击）：
+
+| 步骤 | 结果 |
+| --- | --- |
+| 链上开局 | Run `0x95c852…bb0a`（floor 1） |
+| 本地清层 | 回合 34，4 只怪全灭 |
+| 点「链上本层」 | 成功，返回 nextSeed `1211922659` |
+| 链上复查 | `floor = 2`、`kills = 4`、`hp = 112` ✅ |
+
+这是浏览器里第一次真正把一层的完整动作回放到链上（此前只有 `scripts/chain-run.mjs` 能做到）。
+
 ## 7. 已知限制
 
 1. **Move 回放仍是 bench 版本**
