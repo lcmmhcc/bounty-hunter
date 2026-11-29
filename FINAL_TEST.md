@@ -134,7 +134,11 @@ match:   true
 - Devnet/Testnet 的 CLI gas 仍只看到 **address balance**，没有 gas Coin object；
 - Testnet faucet 也只把 SUI 发到 address balance，交易仍报 `InsufficientGas`；
 - Devnet 用 SDK 签名执行时出现 `VMVerificationOrDeserializationError`；
-- 已定位并修复：`RunMap` 有 33 个字段，超过链上 VM 的 32 字段限制；把 `class`/`target_dungeon` 打包为一个字段后，localnet 发布成功，PackageID `0xab949d877780a015acd4ed96482205843663d4a8344d9dcc50b8dce7f726f367`（仅 localnet）。
+- 已定位并修复：`RunMap` 有 33 个字段，超过链上 VM 的 32 字段限制；把 `class`/`target_dungeon` 打包为一个字段后，localnet 发布成功；
+- **Devnet 也已发布成功**：用 `sui client ptb` 的 `withdrawal(amount)` + `0x2::coin::redeem_funds` 从 address balance 提取出 Coin<SUI>，然后发布 `run_map`：
+  - PackageID：`0x3af9dfeecf55dd8f2ad6c7ad55b310ee7f53421f86eb675f6016d4add75adcf1`
+  - `start_run` 已成功创建链上 RunMap：
+    `0xcc2c403a06a57301353ccf22adf0fbf4e9001d0f1f90757059284155e1299f91`
 
 因此 `run_map` 还未成功部署，真实 745 actions 回放尚未上链。
 
