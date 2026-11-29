@@ -1,3 +1,4 @@
+import { genFloor, TILE_CHEST, TILE_EGG, TILE_START, TILE_STAIRS } from "./moveMap";
 import type { ClassId, Glyph } from "./types";
 
 export type DungeonId = "abyss" | "stone" | "pirate";
@@ -313,48 +314,43 @@ function makeMonster(run: TurnRun, kind: MonsterKind, floor: number, index: numb
   };
 }
 
+const TILE_FLAVOR: Partial<Record<TileKind, string>> = {
+  start: "你从这里进入深渊。",
+  stairs: "向下的石阶。需要钥匙才能打开。",
+  chest: "一只上锁的箱子。",
+  egg: "墙缝里有什么东西在发光。",
+};
+
 function createTiles(run: TurnRun, floor: number): TurnTile[] {
-  const tiles: TurnTile[] = [];
-  for (let y = 0; y < 6; y += 1) {
-    for (let x = 0; x < 5; x += 1) {
-      tiles.push({ index: y * 5 + x, x, y, kind: "empty", revealed: false, flavor: "" });
-    }
-  }
-  const start = tiles[5 * 5];
-  start.kind = "start";
-  start.revealed = true;
-  start.flavor = "你从这里进入深渊。";
-  const free = tiles.filter((t) => t.kind === "empty");
-  const stairs = pick(run, free);
-  stairs.kind = "stairs";
-  stairs.flavor = "向下的石阶。需要钥匙才能打开。";
-  const rest = free.filter((t) => t !== stairs);
-  const chest = pick(run, rest);
-  chest.kind = "chest";
-  chest.gold = 12 + floor * 2;
-  chest.potion = next(run) < 0.35;
-  chest.flavor = "一只上锁的箱子。";
-  const eggCandidates = rest.filter((t) => t !== chest && t.kind === "empty");
-  const egg = eggCandidates.length ? pick(run, eggCandidates) : null;
-  if (egg) {
-    egg.kind = "egg";
-    egg.gold = 8 + floor * 3;
-    egg.flavor = "墙缝里有什么东西在发光。";
-  }
-  const monsterCount = floor === 10 ? 5 : 4;
-  for (let i = 0; i < monsterCount; i += 1) {
-    const candidates = rest.filter((t) =>
-      t.kind === "empty" &&
-      Math.max(Math.abs(t.x - start.x), Math.abs(t.y - start.y)) > 2,
-    );
-    if (!candidates.length) break;
-    const tile = pick(run, candidates);
+  // Layout comes from the Move generator so tile/monster indices mean the same
+  // thing on chain; presentation (flavor, names) stays local.
+  const layout = genFloor(run.seed, floor);
+  const tiles: TurnTile[] = layout.tiles.map((t) => {
+    const kind: TileKind = t.kind === TILE_START ? "start"
+      : t.kind === TILE_STAIRS ? "stairs"
+      : t.kind === TILE_CHEST ? "chest"
+      : t.kind === TILE_EGG ? "egg"
+      : "empty";
+    return {
+      index: t.index,
+      x: t.index % 5,
+      y: Math.floor(t.index / 5),
+      kind,
+      revealed: t.revealed,
+      flavor: TILE_FLAVOR[kind] ?? "",
+      ...(t.gold ? { gold: t.gold } : {}),
+    };
+  });
+
+  for (const mt of layout.monsters) {
+    const tile = tiles.find((t) => layout.tiles[t.index].monster === mt.index);
+    if (!tile) continue;
+    const kind: MonsterKind = mt.kind === 2 ? "elite" : mt.kind === 1 ? "ranged" : "normal";
+    const monster = makeMonster(run, kind, floor, mt.index, mt.hasKey);
+    run.monsters[monster.id] = monster;
     tile.kind = "monster";
-    const kind: MonsterKind = floor === 10 && i === 0 ? "elite" : i === 1 ? "ranged" : "normal";
-    const m = makeMonster(run, kind, floor, i, i === 0 || (kind === "ranged" && floor % 3 === 0));
-    run.monsters[m.id] = m;
-    tile.monsterId = m.id;
-    tile.flavor = m.lore;
+    tile.monsterId = monster.id;
+    tile.flavor = monster.lore;
   }
   return tiles;
 }

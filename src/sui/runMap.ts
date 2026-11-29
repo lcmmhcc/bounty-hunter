@@ -51,3 +51,31 @@ export function finishRunTransaction(runId: string): Transaction {
   });
   return tx;
 }
+
+/** Chain-side RunMap fields the client needs to finish a floor deterministically. */
+export type ChainRunFields = {
+  atk?: string | number;
+  monsters?: { hp?: string | number; alive?: boolean; phys_res?: string | number }[];
+};
+
+const num = (v: unknown): number => (typeof v === "string" ? Number(v) : typeof v === "number" ? v : 0);
+
+/**
+ * Attacks needed to finish whatever is still alive on chain after the local
+ * action list is replayed. The on-chain RNG rolls damage, so the local count can
+ * land one hit short; extras are harmless because the safe replay skips dead
+ * targets.
+ */
+export function topUpAttacks(fields: ChainRunFields): MoveAction[] {
+  const atk = num(fields.atk);
+  const extra: MoveAction[] = [];
+  (fields.monsters ?? []).forEach((monster, index) => {
+    if (!monster.alive) return;
+    const hp = num(monster.hp);
+    const res = num(monster.phys_res);
+    const perHit = Math.max(1, Math.floor((atk * (100 - res)) / 100));
+    const hits = Math.min(40, Math.ceil(hp / perHit) + 1);
+    for (let i = 0; i < hits; i += 1) extra.push({ kind: 2, target: index, value: 0 });
+  });
+  return extra;
+}

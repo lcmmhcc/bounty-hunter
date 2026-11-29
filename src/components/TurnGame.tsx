@@ -4,7 +4,7 @@ import { TransactionBlock } from "@mysten/sui.js/transactions";
 import { ORIGINAL_PACKAGE_ID, PACKAGE_ID } from "../constants";
 import { beginGoogleLogin, getZkLoginAddress, getZkLoginKeypair, zkLoginConfigured } from "../auth/zklogin";
 import { enokiSigner, grpcClient } from "../sui/grpc";
-import { BADGE_REGISTRY_ID, RUN_MAP_PACKAGE_ID, completeFloorMapTransaction, finishRunTransaction, startRunMapTransaction } from "../sui/runMap";
+import { BADGE_REGISTRY_ID, RUN_MAP_PACKAGE_ID, completeFloorMapTransaction, finishRunTransaction, startRunMapTransaction, topUpAttacks, type ChainRunFields } from "../sui/runMap";
 import type { ClassId } from "../game/types";
 import {
   BOSS_AFFIXES, BOSS_VARIANTS, CLASSES, DUNGEONS, SCROLLS, TALENTS, TEMP_GEAR, basicAttack, buyShopItem, canReveal, castScroll,
@@ -416,11 +416,15 @@ export default function TurnGame() {
       const keypair = await getZkLoginKeypair();
       if (!keypair) throw new Error("zkLogin keypair 不可用");
       if (!RUN_MAP_PACKAGE_ID) throw new Error("VITE_RUN_MAP_PACKAGE_ID 未配置");
-      const pending = run.actions
-        .slice(chainActionCursor)
-        .filter((a) => a.kind === "attack" || a.kind === "skill" || a.kind === "scroll" || a.kind === "potion");
+      // Replay every local action (reveals included: both generators share one layout),
+      // then top up attacks against whatever is still alive on chain.
+      const pending = run.actions.slice(chainActionCursor)
+        .filter((a) => a.kind === "attack" || a.kind === "skill" || a.kind === "scroll" || a.kind === "potion" || a.kind === "reveal");
       if (!pending.length) throw new Error("本层还没有可回放的动作");
-      const floorTx = completeFloorMapTransaction(chainRunId, toMoveActions(pending));
+      const before = await grpcClient.getObject({ objectId: chainRunId, include: { json: true } });
+      const chainFields = before.object.json as ChainRunFields | null;
+      const actions = [...toMoveActions(pending), ...topUpAttacks(chainFields ?? {})];
+      const floorTx = completeFloorMapTransaction(chainRunId, actions);
       const result = await grpcClient.signAndExecuteTransaction({
         transaction: floorTx,
         signer: enokiSigner(keypair as never) as never,
