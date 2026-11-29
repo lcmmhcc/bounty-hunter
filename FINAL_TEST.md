@@ -137,7 +137,7 @@ match:   true
 - 已定位并修复：`RunMap` 有 33 个字段，超过链上 VM 的 32 字段限制；把 `class`/`target_dungeon` 打包为一个字段后，localnet 发布成功；
 - **Devnet 也已发布成功**：用正确的 `sui client ptb` 语法 `withdrawal(amount)` + `0x2::coin::redeem_funds` 从 address balance 提取出 Coin<SUI>，然后发布 `run_map`：
   - 原始 PackageID：`0x3af9dfeecf55dd8f2ad6c7ad55b310ee7f53421f86eb675f6016d4add75adcf1`
-  - 升级后 PackageID（含 `complete_floor_parts`）：`0xe287bae239f5730787130d922c96c0669c6983e21fcf8e869e1810fd1e2f1f5a`
+  - 升级后 PackageID（含 `complete_floor_parts`）：`0x651e4d7981a16fa61a16821a515e96ad5a0cff4379d276e262e77e8dcc6c2621`（v3，新增 safe 测试回放入口）
   - `start_run` 已成功创建链上 RunMap：
     `0xcc2c403a06a57301353ccf22adf0fbf4e9001d0f1f90757059284155e1299f91`
   - 真实 `complete_floor_parts` 已成功执行（4 只怪，17 个动作）：

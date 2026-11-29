@@ -583,16 +583,40 @@ public fun complete_floor_parts(
         });
         i = i + 1;
     };
-    complete_floor(run, actions, random, ctx);
+    complete_floor_internal(run, actions, random::new_generator(random, ctx).generate_u64(), ctx, false);
+}
+
+#[allow(lint(public_random))]
+public fun complete_floor_parts_safe(
+    run: &mut RunMap,
+    kinds: vector<u8>,
+    targets: vector<u8>,
+    values: vector<u64>,
+    random: &Random,
+    ctx: &mut TxContext,
+) {
+    let len = vector::length(&kinds);
+    assert!(len == vector::length(&targets) && len == vector::length(&values), EInvalidAction);
+    let mut actions = vector[];
+    let mut i = 0;
+    while (i < len) {
+        vector::push_back(&mut actions, Action {
+            kind: *vector::borrow(&kinds, i),
+            target: *vector::borrow(&targets, i),
+            value: *vector::borrow(&values, i),
+        });
+        i = i + 1;
+    };
+    complete_floor_internal(run, actions, random::new_generator(random, ctx).generate_u64(), ctx, true);
 }
 
 #[allow(lint(public_random))]
 public fun complete_floor(run: &mut RunMap, actions: vector<Action>, random: &Random, ctx: &mut TxContext) {
     let next_seed = random::new_generator(random, ctx).generate_u64();
-    complete_floor_internal(run, actions, next_seed, ctx);
+    complete_floor_internal(run, actions, next_seed, ctx, false);
 }
 
-fun complete_floor_internal(run: &mut RunMap, actions: vector<Action>, next_seed: u64, ctx: &TxContext) {
+fun complete_floor_internal(run: &mut RunMap, actions: vector<Action>, next_seed: u64, ctx: &TxContext, safe: bool) {
     assert!(run.player == tx_context::sender(ctx), EWrongPlayer);
     assert!(run.phase == STATUS_ACTIVE, EFinished);
     assert!(vector::length(&actions) <= MAX_ACTIONS, ETooManyActions);
@@ -601,7 +625,12 @@ fun complete_floor_internal(run: &mut RunMap, actions: vector<Action>, next_seed
     while (i < vector::length(&actions)) {
         let a = actions[i];
         if (a.kind == ACTION_REVEAL) { reveal(run, a.target as u64); }
-        else if (a.kind == ACTION_ATTACK) { attack(run, a.target); }
+        else if (a.kind == ACTION_ATTACK) {
+            let t = a.target as u64;
+            if (!safe || (t < monster_len(run) && vector::borrow(&run.monsters, t).alive)) {
+                attack(run, a.target);
+            };
+        }
         else if (a.kind == ACTION_SKILL) { skill(run, a.target, a.value); }
         else if (a.kind == ACTION_ITEM) { use_item(run, a.value); }
         else if (a.kind == ACTION_TALENT) { use_talent(run, a.target); }
@@ -696,7 +725,7 @@ public fun destroy_for_testing(run: RunMap) {
 
 #[test_only]
 public fun complete_floor_for_testing(run: &mut RunMap, actions: vector<Action>, next_seed: u64, ctx: &TxContext) {
-    complete_floor_internal(run, actions, next_seed, ctx);
+    complete_floor_internal(run, actions, next_seed, ctx, false);
 }
 
 #[test_only]
