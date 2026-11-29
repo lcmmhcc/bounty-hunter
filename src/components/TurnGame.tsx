@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
 import { ConnectButton, useCurrentAccount, useSignAndExecuteTransactionBlock, useSuiClient, useSuiClientContext, useSuiClientQuery } from "@mysten/dapp-kit";
 import { TransactionBlock } from "@mysten/sui.js/transactions";
-import { Transaction } from "@mysten/sui/transactions";
 import { ORIGINAL_PACKAGE_ID, PACKAGE_ID } from "../constants";
 import { beginGoogleLogin, getZkLoginAddress, getZkLoginKeypair, zkLoginConfigured } from "../auth/zklogin";
-import { enokiSigner, grpcClient, startRunTransaction } from "../sui/grpc";
-import { RUN_MAP_PACKAGE_ID } from "../sui/runMap";
+import { enokiSigner, grpcClient } from "../sui/grpc";
+import { RUN_MAP_PACKAGE_ID, completeFloorMapTransaction, startRunMapTransaction } from "../sui/runMap";
 import type { ClassId } from "../game/types";
 import {
   BOSS_AFFIXES, BOSS_VARIANTS, CLASSES, DUNGEONS, SCROLLS, TALENTS, TEMP_GEAR, basicAttack, buyShopItem, canReveal, castScroll,
@@ -45,6 +44,7 @@ export default function TurnGame() {
   const [chainSyncMsg, setChainSyncMsg] = useState("");
   const [chainSynced, setChainSynced] = useState(false);
   const [chainNextSeed, setChainNextSeed] = useState<number | null>(null);
+  const [chainActionCursor, setChainActionCursor] = useState(0);
   const [replayOpen, setReplayOpen] = useState(false);
   const [armedSkill, setArmedSkill] = useState<number | null>(null);
   const [combatMsg, setCombatMsg] = useState("");
@@ -162,17 +162,19 @@ export default function TurnGame() {
         const keypair = await getZkLoginKeypair();
         if (!keypair) throw new Error("zkLogin keypair 不可用");
         setChainStartMsg("zkLogin 签名并执行 gRPC 交易…");
+        if (!RUN_MAP_PACKAGE_ID) throw new Error("VITE_RUN_MAP_PACKAGE_ID 未配置");
         const result = await grpcClient.signAndExecuteTransaction({
-          transaction: startRunTransaction(dungeonIndex),
+          transaction: startRunMapTransaction(classIndex, dungeonIndex),
           signer: enokiSigner(keypair as never) as never,
         });
         const digest = (result as { Transaction?: { digest?: string } }).Transaction?.digest ?? "unknown";
         const owned = await grpcClient.listOwnedObjects({
           owner: zkAddress,
-          type: `${PACKAGE_ID}::run::Run`,
-          limit: 20,
+          limit: 50,
         });
-        const latest = [...owned.objects].sort((a, b) => Number(b.version) - Number(a.version))[0];
+        const latest = [...owned.objects]
+          .filter((o) => o.type?.endsWith("::run_map::RunMap"))
+          .sort((a, b) => Number(b.version) - Number(a.version))[0];
         const runId = latest?.objectId;
         let seed = Date.now();
         if (runId) {
@@ -181,9 +183,10 @@ export default function TurnGame() {
           seed = fields?.seed !== undefined ? Number(BigInt(fields.seed) & 0xffffffffn) : seed;
           setChainRunId(runId);
         }
+        setChainActionCursor(0);
         setRun(startRun(classId, dungeon, seed, forgeBonus()));
         setScreen("run");
-        setChainStartMsg(`zkLogin 链上开局成功：${digest.slice(0, 12)}…`);
+        setChainStartMsg(`Testnet run_map 开局成功：${digest.slice(0, 12)}…`);
       } else {
         await new Promise<void>((resolve, reject) => {
           signAndExecute(
@@ -401,11 +404,12 @@ export default function TurnGame() {
       if (zkAddress && !account) {
         const keypair = await getZkLoginKeypair();
         if (!keypair) throw new Error("zkLogin keypair 不可用");
-        const floorTx = new Transaction();
-        floorTx.moveCall({
-          target: `${PACKAGE_ID}::run::bench_complete_floor`,
-          arguments: [floorTx.object(chainRunId), floorTx.object("0x8")],
-        });
+        if (!RUN_MAP_PACKAGE_ID) throw new Error("VITE_RUN_MAP_PACKAGE_ID 未配置");
+        const pending = run.actions
+          .slice(chainActionCursor)
+          .filter((a) => a.kind === "reveal" || a.kind === "attack" || a.kind === "skill" || a.kind === "scroll" || a.kind === "potion");
+        if (!pending.length) throw new Error("本层还没有可回放的动作");
+        const floorTx = completeFloorMapTransaction(chainRunId, toMoveActions(pending));
         const result = await grpcClient.signAndExecuteTransaction({
           transaction: floorTx,
           signer: enokiSigner(keypair as never) as never,
@@ -414,9 +418,10 @@ export default function TurnGame() {
         const updated = await grpcClient.getObject({ objectId: chainRunId, include: { json: true } });
         const fields = updated.object.json as { seed?: string | number } | null;
         const nextSeed = fields?.seed !== undefined ? Number(BigInt(fields.seed) & 0xffffffffn) : null;
+        setChainActionCursor(run.actions.length);
         setChainNextSeed(nextSeed);
         setChainSynced(true);
-        setChainSyncMsg(`链上本层成功：${digest.slice(0, 12)}…${nextSeed !== null ? " seed 已同步" : ""}`);
+        setChainSyncMsg(`Testnet run_map 本层成功：${digest.slice(0, 12)}…${nextSeed !== null ? " seed 已同步" : ""}`);
         return nextSeed;
       } else {
         await new Promise<void>((resolve, reject) => {
