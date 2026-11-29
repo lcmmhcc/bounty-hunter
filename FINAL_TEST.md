@@ -404,6 +404,29 @@ Move 单测新增 `floor_generator_matches_ts_parity_digest`（12/12 通过）�
 - 同步成功后**不锁按钮**，允许对同一 `RunMap` 连点补齐；
 - 或者提交时把 `floor` 与 `chainNextSeed` 严格绑定，本地层数不再独立推进。
 
+## 6.11 浏览器里跑完整 20 层并领取徽章（2026-11-29）
+
+§6.10 的两个卡点已修：
+
+1. `planFloor`（`src/sui/runMap.ts`）改为**完全按链上状态出牌**：读 `hp/max_hp/mp/potions/atk/mag`
+   与怪物 `hp/phys_res/magic_res`，低血喝药、MP 够就放技能（技能只打活怪，因为 safe 回放
+   不会跳过死怪）、剩下按最小伤害补普攻；
+2. 「链上本层」成功后不再锁按钮，允许对同一个 `RunMap` 连点推进；领取按钮只要存在链上局就显示。
+
+实测（Chrome + zkLogin，同一局 `0x95c852…bb0a`）：
+
+| 阶段 | 结果 |
+| --- | --- |
+| 从 floor 10 起连点同步 | 每点一次链上 +1 层，血量稳定（planner 会喝药） |
+| floor 20 清层 | `phase = 1`、`kills = 74`、`hp = 194` |
+| 点「领取徽章」 | `finish_run` 成功；`sui client object 0x95c852…` 返回 **not found**（Run 已销毁） |
+| 徽章 | zkLogin 地址上出现 `badge::Badge`，BCS 解出 `kind = 3`、`boss = 0`、`season = 1` |
+
+这是**第一次在浏览器里用 zkLogin 跑完 20 层并领到徽章**，整条链路（start_run → 20×complete_floor → finish_run）都在客户端完成。
+
+> 说明：链上楼层是靠 planner 按链上状态推进的，回放的是「攻击/技能/喝药」而不是玩家长按的逐条操作；
+> 真正逐条回放仍受限于本地与链上两套战斗 RNG（见 §7）。
+
 ## 7. 已知限制
 
 1. **Move 回放仍是 bench 版本**
