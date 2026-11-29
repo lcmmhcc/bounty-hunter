@@ -453,6 +453,34 @@ start_run_with_equipment(class, target_dungeon, items: vector<Equipment>, random
 
 **还没验证**：forge → 带装备开局 → 加成生效的完整链路。需要先用新包跑两局拿 2 枚徽章（6 点）锻一件装备，再开局对比 `atk`。
 
+## 6.13 装备入口修正（2026-11-29）
+
+§6.12 的 `start_run_with_equipment(..., items: vector<Equipment>, ...)` 在真机调用时失败：
+
+```text
+Error checking transaction input objects: Mutable parameter provided, immutable parameter expected
+```
+
+原因：PTB 不能把 `vector<Equipment>` 按值传进 Move（`MakeMoveVec` 只能产出引用），
+所以 `vector<Equipment>` 形参在链上根本传不进去。
+
+修正：按装备件数拆成三个入口，每件都是单值对象参数：
+
+```move
+start_run_with_equipment(class, dungeon, a, random, ctx)
+start_run_with_equipment2(class, dungeon, a, b, random, ctx)
+start_run_with_equipment3(class, dungeon, a, b, c, random, ctx)
+```
+
+前端 `startRunMapTransaction` 按已锻造装备数量选择对应入口。
+
+新包：`0x686f2f04…2e20`（`BadgeRegistry 0xffe03ec2…8b45`），发布 digest `F8MWuoL2…`。
+`sui move test` 13/13 通过（单测里用 `start_run_with_seed_and_equipment2` 断言
+`atk 23 / max_hp 154 / loadout 0x11` 且两件 NFT 回到玩家）。
+
+**仍未做**：新包上的真机装备验证——需要先在新包跑两局拿 2 枚徽章（6 点）锻一件装备，
+再开局对比 `atk`。上一包锻造出的 Equipment 属于旧类型，跨包不能用。
+
 ## 7. 已知限制
 
 1. **Move 回放仍是 bench 版本**
