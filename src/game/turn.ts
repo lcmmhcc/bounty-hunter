@@ -7,7 +7,9 @@ export type DamageType = "physical" | "magic" | "true";
 export type MonsterKind = "normal" | "ranged" | "elite" | "boss";
 export type TileKind = "start" | "empty" | "monster" | "chest" | "stairs" | "egg";
 export type ScrollId = "fire" | "frost" | "heal" | "ward";
-export type TalentId = "power" | "vitality" | "focus";
+export type TalentId =
+  | "power" | "vitality" | "focus" | "guard" | "precision" | "alchemy"
+  | "power2" | "vitality2" | "focus2";
 export type GearSlot = "weapon" | "armor" | "trinket";
 
 export interface TempGear {
@@ -115,16 +117,41 @@ export const SCROLLS: Record<ScrollId, ScrollDef> = {
   ward: { id: "ward", name: "护盾卷轴", desc: "获得 25% 最大生命护盾。", kind: "shield", mult: 0.25, mp: 4, damageType: "true" },
 };
 
+export interface TalentEffect {
+  atk?: number;
+  mag?: number;
+  maxHp?: number;
+  maxMp?: number;
+  crit?: number;
+  physRes?: number;
+  magicRes?: number;
+  potionPct?: number;
+}
+
 export interface TalentDef {
   id: TalentId;
   name: string;
   desc: string;
+  /** Upgrade cards only apply on top of the base card named here. */
+  upgradeOf?: TalentId;
+  effect: TalentEffect;
 }
 
+/**
+ * Six base cards plus three upgrades. The pool never runs dry: by the sixth pick
+ * there are always at least three legal options (unpicked base cards or
+ * not-yet-maxed upgrades), which is what C6 settles.
+ */
 export const TALENTS: Record<TalentId, TalentDef> = {
-  power: { id: "power", name: "猎杀本能", desc: "攻击 +2，魔力 +2。" },
-  vitality: { id: "vitality", name: "深渊体魄", desc: "最大生命 +18，并回复 18 生命。" },
-  focus: { id: "focus", name: "灵能回路", desc: "最大魔力 +10，并回复 10 魔力。" },
+  power: { id: "power", name: "猎杀本能", desc: "攻击 +2，魔力 +2。", effect: { atk: 2, mag: 2 } },
+  vitality: { id: "vitality", name: "深渊体魄", desc: "最大生命 +18，并回复等量生命。", effect: { maxHp: 18 } },
+  focus: { id: "focus", name: "灵能回路", desc: "最大魔力 +10，并回复等量魔力。", effect: { maxMp: 10 } },
+  guard: { id: "guard", name: "守势训练", desc: "物抗 +3%，魔抗 +3%。", effect: { physRes: 3, magicRes: 3 } },
+  precision: { id: "precision", name: "致命直觉", desc: "暴击 +4%。", effect: { crit: 4 } },
+  alchemy: { id: "alchemy", name: "炼金配比", desc: "药剂与治疗卷轴效果 +10%。", effect: { potionPct: 10 } },
+  power2: { id: "power2", name: "猎杀本能·精", desc: "猎杀本能再 +1 攻 +1 魔。", upgradeOf: "power", effect: { atk: 1, mag: 1 } },
+  vitality2: { id: "vitality2", name: "深渊体魄·精", desc: "深渊体魄再 +10 最大生命。", upgradeOf: "vitality", effect: { maxHp: 10 } },
+  focus2: { id: "focus2", name: "灵能回路·精", desc: "灵能回路再 +6 最大魔力。", upgradeOf: "focus", effect: { maxMp: 6 } },
 };
 
 export interface TurnLog {
@@ -162,7 +189,7 @@ export interface TurnPlayer {
   basicCount: number;
   passiveUsed: boolean;
   scrolls: ScrollId[];
-  talents: TalentId[];
+  talents: { id: TalentId; level: number }[];
   gear: Partial<Record<GearSlot, string>>;
 }
 
@@ -181,6 +208,8 @@ export interface TurnRun {
   bossArena: boolean;
   eliteArena: boolean;
   pendingTalent: boolean;
+  /** The three cards offered while `pendingTalent` is set. */
+  talentOptions: TalentId[];
   bossAffixes: string[];
   bossVariant: string;
   shopBought: number[];
@@ -394,11 +423,11 @@ function createBossArena(run: TurnRun): void {
   run.player.potions += 1;
   const affixIds = run.bossAffixes;
   const has = (id: string) => affixIds.includes(id);
-  let hp = bossStats.hp;
-  let atk = bossStats.atk;
+  const hp = bossStats.hp;
+  const atk = bossStats.atk;
   let physRes = bossStats.physRes;
   let magicRes = bossStats.magicRes;
-  let interval = 3;
+  const interval = 3;
   if (has("element")) {
     physRes += 15;
     magicRes -= 10;
@@ -450,6 +479,7 @@ export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()
     bossArena: false,
     eliteArena: false,
     pendingTalent: false,
+    talentOptions: [],
     bossAffixes: affixIds,
     bossVariant: "",
     shopBought: [],
@@ -472,15 +502,24 @@ export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()
 function clone(run: TurnRun): TurnRun {
   return {
     ...run,
-    player: { ...run.player, scrolls: [...run.player.scrolls], talents: [...run.player.talents], gear: { ...run.player.gear } },
+    player: { ...run.player, scrolls: [...run.player.scrolls], talents: run.player.talents.map((t) => ({ ...t })), gear: { ...run.player.gear } },
     tiles: run.tiles.map((t) => ({ ...t })),
     monsters: Object.fromEntries(Object.entries(run.monsters).map(([id, m]) => [id, { ...m }])),
     log: [...run.log],
+    talentOptions: [...run.talentOptions],
     bossAffixes: [...run.bossAffixes],
     bossVariant: run.bossVariant,
     shopBought: [...run.shopBought],
     actions: [...run.actions],
   };
+}
+
+/** 炼金配比：药剂与治疗卷轴效果提升。 */
+export function potionScale(run: TurnRun): number {
+  const bonus = run.player.talents
+    .filter((t) => t.id === "alchemy")
+    .reduce((sum, t) => sum + (TALENTS.alchemy.effect.potionPct ?? 0) * t.level, 0);
+  return 1 + bonus / 100;
 }
 
 /** 腐蚀领域：本局所有治疗 -20%。 */
@@ -758,7 +797,7 @@ export function drinkPotion(run: TurnRun): TurnRun {
   const nextRun = clone(run);
   nextRun.actions.push({ kind: "potion" });
   nextRun.player.potions -= 1;
-  nextRun.player.hp = Math.min(nextRun.player.maxHp, nextRun.player.hp + Math.round(nextRun.player.maxHp * 0.45 * healScale(nextRun)));
+  nextRun.player.hp = Math.min(nextRun.player.maxHp, nextRun.player.hp + Math.round(nextRun.player.maxHp * 0.45 * healScale(nextRun) * potionScale(nextRun)));
   log(nextRun, "饮用药剂，恢复生命。", "good");
   advanceTurn(nextRun);
   return nextRun;
@@ -792,6 +831,7 @@ export function descend(run: TurnRun): TurnRun {
   nextRun.eliteArena = false;
   nextRun.bossArena = false;
   nextRun.pendingTalent = [3, 6, 9, 12, 15, 18].includes(nextRun.floor);
+  nextRun.talentOptions = nextRun.pendingTalent ? rollTalentOptions(nextRun) : [];
   log(nextRun, `进入第 ${nextRun.floor} 层。`, "system");
   if (nextRun.floor === 20) {
     createBossArena(nextRun);
@@ -827,7 +867,7 @@ export function castScroll(run: TurnRun, index: number): TurnRun {
   nextRun.player.scrolls.splice(index, 1);
   const target = nextRun.selectedId ? nextRun.monsters[nextRun.selectedId] : null;
   if (scroll.kind === "heal") {
-    nextRun.player.hp = Math.min(nextRun.player.maxHp, nextRun.player.hp + Math.round(nextRun.player.maxHp * scroll.mult * healScale(nextRun)));
+    nextRun.player.hp = Math.min(nextRun.player.maxHp, nextRun.player.hp + Math.round(nextRun.player.maxHp * scroll.mult * healScale(nextRun) * potionScale(nextRun)));
     log(nextRun, `${scroll.name}：恢复生命。`, "good");
   } else if (scroll.kind === "shield") {
     nextRun.player.shield += Math.round(nextRun.player.maxHp * scroll.mult);
@@ -884,23 +924,63 @@ export function buyScroll(run: TurnRun): TurnRun {
   return nextRun;
 }
 
+/** Cards the player may still take: unpicked base cards, plus upgrades of cards below level 2. */
+export function talentPool(run: TurnRun): TalentId[] {
+  const owned = new Map(run.player.talents.map((t) => [t.id, t.level]));
+  const pool: TalentId[] = [];
+  for (const card of Object.values(TALENTS)) {
+    if (card.upgradeOf) {
+      const level = owned.get(card.upgradeOf) ?? 0;
+      if (level > 0 && level < 2) pool.push(card.id);
+    } else if (!owned.has(card.id)) {
+      pool.push(card.id);
+    }
+  }
+  return pool;
+}
+
+/** Deterministic three-card offer drawn from `talentPool` with the run's rng. */
+export function rollTalentOptions(run: TurnRun): TalentId[] {
+  const pool = talentPool(run);
+  const picks: TalentId[] = [];
+  while (picks.length < 3 && pool.length > 0) {
+    const index = Math.floor(next(run) * pool.length);
+    picks.push(pool.splice(index, 1)[0]);
+  }
+  return picks;
+}
+
 export function chooseTalent(run: TurnRun, id: TalentId): TurnRun {
   if (!run.pendingTalent) return run;
+  if (!run.talentOptions.includes(id)) return run;
+  const card = TALENTS[id];
   const nextRun = clone(run);
   nextRun.actions.push({ kind: "talent", id });
   nextRun.pendingTalent = false;
-  nextRun.player.talents.push(id);
-  if (id === "power") {
-    nextRun.player.atk += 2;
-    nextRun.player.mag += 2;
-  } else if (id === "vitality") {
-    nextRun.player.maxHp += 18;
-    nextRun.player.hp = Math.min(nextRun.player.maxHp, nextRun.player.hp + 18);
+  nextRun.talentOptions = [];
+
+  const player = nextRun.player;
+  const e = card.effect;
+  if (!card.upgradeOf) {
+    player.talents.push({ id, level: 1 });
   } else {
-    nextRun.player.maxMp += 10;
-    nextRun.player.mp = Math.min(nextRun.player.maxMp, nextRun.player.mp + 10);
+    const owned = player.talents.find((t) => t.id === card.upgradeOf);
+    if (owned) owned.level = Math.min(2, owned.level + 1);
   }
-  log(nextRun, `天赋：${TALENTS[id].name}。`, "good");
+  player.atk += e.atk ?? 0;
+  player.mag += e.mag ?? 0;
+  if (e.maxHp) {
+    player.maxHp += e.maxHp;
+    player.hp = Math.min(player.maxHp, player.hp + e.maxHp);
+  }
+  if (e.maxMp) {
+    player.maxMp += e.maxMp;
+    player.mp = Math.min(player.maxMp, player.mp + e.maxMp);
+  }
+  player.crit += e.crit ?? 0;
+  player.physRes += e.physRes ?? 0;
+  player.magicRes += e.magicRes ?? 0;
+  log(nextRun, `天赋：${card.name}。`, "good");
   return nextRun;
 }
 

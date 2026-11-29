@@ -889,12 +889,15 @@ export default function TurnGame() {
             <h2>选择一项天赋</h2>
             <p>第 {run.floor} 层里程碑</p>
             <div className="turn-talent-grid">
-              {Object.values(TALENTS).map((talent) => (
-                <button key={talent.id} type="button" onClick={() => act(chooseTalent(run, talent.id))}>
-                  <strong>{talent.name}</strong>
-                  <em>{talent.desc}</em>
-                </button>
-              ))}
+              {run.talentOptions.map((id) => {
+                const talent = TALENTS[id];
+                return (
+                  <button key={id} type="button" onClick={() => act(chooseTalent(run, id))}>
+                    <strong>{talent.name}</strong>
+                    <em>{talent.desc}</em>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

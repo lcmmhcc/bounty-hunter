@@ -9,7 +9,7 @@ let src = startRun('warlock', 'abyss', seed);
 let steps = 0;
 while (src.phase === 'explore' && steps < 5000) {
   steps += 1;
-  if (src.pendingTalent) { src = chooseTalent(src, src.floor < 12 ? 'vitality' : 'power'); continue; }
+  if (src.pendingTalent) { src = chooseTalent(src, src.talentOptions[0]); continue; }
   const target = currentMonster(src);
   if (target?.alive) {
     if (src.player.hp < src.player.maxHp * 0.45 && src.player.potions > 0) { src = drinkPotion(src); continue; }
