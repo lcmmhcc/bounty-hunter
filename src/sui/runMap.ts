@@ -1,4 +1,3 @@
-import { bcs } from "@mysten/sui/bcs";
 import { Transaction } from "@mysten/sui/transactions";
 import type { MoveAction } from "../game/moveReplay";
 
@@ -9,13 +8,6 @@ import type { MoveAction } from "../game/moveReplay";
  */
 export const RUN_MAP_PACKAGE_ID = import.meta.env.VITE_RUN_MAP_PACKAGE_ID ?? "";
 
-const Action = bcs.struct("Action", {
-  kind: bcs.u8(),
-  target: bcs.u8(),
-  value: bcs.u64(),
-});
-
-const ActionVec = bcs.vector(Action);
 
 export function startRunMapTransaction(classId: number, dungeon: number): Transaction {
   if (!RUN_MAP_PACKAGE_ID) throw new Error("VITE_RUN_MAP_PACKAGE_ID 未配置");
@@ -31,8 +23,14 @@ export function completeFloorMapTransaction(runId: string, actions: MoveAction[]
   if (!RUN_MAP_PACKAGE_ID) throw new Error("VITE_RUN_MAP_PACKAGE_ID 未配置");
   const tx = new Transaction();
   tx.moveCall({
-    target: `${RUN_MAP_PACKAGE_ID}::run_map::complete_floor`,
-    arguments: [tx.object(runId), tx.pure(ActionVec.serialize(actions)), tx.object("0x8")],
+    target: `${RUN_MAP_PACKAGE_ID}::run_map::complete_floor_parts`,
+    arguments: [
+      tx.object(runId),
+      tx.pure.vector("u8", actions.map((a) => a.kind)),
+      tx.pure.vector("u8", actions.map((a) => a.target)),
+      tx.pure.vector("u64", actions.map((a) => a.value)),
+      tx.object("0x8"),
+    ],
   });
   return tx;
 }
