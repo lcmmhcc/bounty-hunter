@@ -1,6 +1,7 @@
-# 单层 Move 回放 Gas Benchmark
+# 单层 Move 回放 Gas Benchmark（历史记录）
 
-> 环境：Sui localnet，Sui CLI 1.85.1，`run.move` 单层骨架。  
+> 环境：Sui localnet，Sui CLI 1.85.1，旧 `run.move` 单层骨架。
+> 当前实现是 `run_map` 的 3 段 PTB；本文件只保留旧骨架的 gas 记录。
 > 这不是完整 5×6 / 20 层内容；只测“回放 + 状态更新 + 下一层 seed”的 Move 成本。
 
 ## 测试内容
@@ -27,7 +28,7 @@
 - 20 层估算：
   `0.0041 + 20 × 0.0010004 ≈ 0.0241 SUI/局`（不含 publish、priority fee、失败重试）。
 - 按 SUI 价格换算：SUI $2 时约 **$0.05/局**；$3 时约 **$0.07/局**。
-- 21 笔交易的 **gas 本身很便宜**；体验瓶颈仍是签名/确认，不是 gas。
+- 22 笔交易的 **gas 本身很便宜**；体验瓶颈仍是签名/确认，不是 gas。
 
 ## 交易 digest
 
@@ -53,10 +54,10 @@
    - package publish gas；
    - priority fee；
    - 失败/重试；
-   - 21 次签名的 UX 成本。
+   - 22 次签名的 UX 成本。
 
 ## 结论
 
 - Sui 单层 Move 回放 gas 很低，20 层大约 **0.02–0.03 SUI**。
-- 这不是瓶颈；瓶颈是 **21 次钱包确认**（zkLogin 可解决）和 **Move 引擎完整性**。
+- 这不是瓶颈；瓶颈是 **22 次钱包确认**（zkLogin 可解决）和 **Move 引擎完整性**。
 - 下一步：把 5×6 地图/8 格封锁/第 10 精英/第 20 Boss 加进 `run.move`，再复测。

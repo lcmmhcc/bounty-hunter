@@ -8,8 +8,8 @@ import { BADGE_REGISTRY_ID, RUN_MAP_PACKAGE_ID, completeFloorMapTransaction, fin
 import type { ClassId } from "../game/types";
 import {
   BOSS_AFFIXES, BOSS_VARIANTS, CLASSES, DUNGEONS, SCROLLS, TALENTS, TEMP_GEAR, basicAttack, buyShopItem, canReveal, castScroll,
-  shopStock, castSkill, chooseTalent, currentMonster, descend, drinkPotion, floorName,
-  isBlocked, revealTile, startRun,
+  shopStock, castSkill, chooseTalent, currentMonster, descend, drawNextSeed, drinkPotion, floorName,
+  isBlocked, revealTile, selectMonster, startRun, talentOffer,
   type DungeonId, type EquipmentBonus, type TurnRun,
 } from "../game/turn";
 import { HunterPortrait, Icon } from "./Icons";
@@ -127,11 +127,11 @@ export default function TurnGame() {
 
   const forgeBonus = (): EquipmentBonus => {
     const bonus: EquipmentBonus = {};
-    if (forged.includes("ashen-blade")) { bonus.atk = (bonus.atk ?? 0) + 6; bonus.crit = (bonus.crit ?? 0) + 0.04; }
+    if (forged.includes("ashen-blade")) { bonus.atk = (bonus.atk ?? 0) + 6; bonus.crit = (bonus.crit ?? 0) + 400; }
     if (forged.includes("tide-piercer")) { bonus.atk = (bonus.atk ?? 0) + 4; bonus.mag = (bonus.mag ?? 0) + 2; }
     if (forged.includes("iron-vow")) { bonus.maxHp = (bonus.maxHp ?? 0) + 18; bonus.physRes = (bonus.physRes ?? 0) + 5; }
     if (forged.includes("abyss-hide")) { bonus.magicRes = (bonus.magicRes ?? 0) + 8; }
-    if (forged.includes("hunter-sigil")) { bonus.crit = (bonus.crit ?? 0) + 0.06; }
+    if (forged.includes("hunter-sigil")) { bonus.crit = (bonus.crit ?? 0) + 600; }
     if (forged.includes("dead-star")) { bonus.mag = (bonus.mag ?? 0) + 4; }
     return bonus;
   };
@@ -274,7 +274,7 @@ export default function TurnGame() {
                   <span>生命 {klass.hp}</span>
                   <span>魔力 {klass.mp}</span>
                   <span>攻击 {klass.atk}</span>
-                  <span>暴击 {Math.round(klass.crit * 100)}%</span>
+                  <span>暴击 {Math.round(klass.crit / 100)}%</span>
                 </div>
                 <div className="turn-passive">{klass.passive}</div>
               </button>
@@ -450,7 +450,9 @@ export default function TurnGame() {
 
   const allDead = Object.values(run.monsters).every((m) => !m.alive);
   const goNext = async () => {
-    let seed = run.seed;
+    // Without a chain run there is no Sui `Random` seed; take the same rng draw the
+    // chain would, so the local boards match the replay.
+    let seed = drawNextSeed(run);
     if (chainRunId && allDead && !chainSynced) {
       const nextSeed = await syncFloor();
       if (nextSeed === null) return;
@@ -462,7 +464,7 @@ export default function TurnGame() {
     setChainNextSeed(null);
     setReplayOpen(false);
     sfx.descend();
-    act(descend({ ...run, seed }));
+    act(descend(run, seed));
   };
 
   const klass = CLASSES[run.player.classId];
@@ -485,6 +487,16 @@ export default function TurnGame() {
     setRun({ ...next, log: [...next.log] });
   };
 
+  /**
+   * Aim at a monster and then take an action. Selection is part of the replay
+   * (`select` action, `run_map.selected`), so it must go through the engine instead
+   * of being patched onto the state: the chain drops a dead selection on a kill.
+   */
+  const aimThen = (id: string | null, step: (aimed: TurnRun) => TurnRun): TurnRun => {
+    if (!id || run.monsters[id] === undefined || run.selectedId === id) return step(run);
+    return step(selectMonster(run, id));
+  };
+
   const basicAttackTarget = (id?: string) => {
     const target = id ? run.monsters[id] : currentMonster(run);
     if (!target?.alive || run.phase !== "explore") {
@@ -492,7 +504,7 @@ export default function TurnGame() {
       return;
     }
     const before = target.hp;
-    const next = basicAttack({ ...run, selectedId: target.id });
+    const next = aimThen(target.id, basicAttack);
     if (next === run) return;
     act(next);
     sfx.hit();
@@ -518,7 +530,7 @@ export default function TurnGame() {
     const chosen = target?.alive ? target.id : Object.values(run.monsters).find((m) => m.alive)?.id ?? null;
     const before: Record<string, number> = {};
     for (const m of Object.values(run.monsters)) before[m.id] = m.hp;
-    const next = castSkill({ ...run, selectedId: chosen }, index);
+    const next = aimThen(chosen, (aimed) => castSkill(aimed, index));
     if (next === run) return;
     act(next);
     sfx.cast();
@@ -548,7 +560,7 @@ export default function TurnGame() {
       return;
     }
     const before = target?.hp ?? 0;
-    const next = castScroll({ ...run, selectedId: target?.id ?? run.selectedId }, index);
+    const next = aimThen(target?.id ?? run.selectedId, (aimed) => castScroll(aimed, index));
     if (next === run) return;
     act(next);
     if (scroll.kind === "heal") { setPlayerFx("heal"); sfx.heal(); return; }
@@ -663,7 +675,9 @@ export default function TurnGame() {
           <div className="turn-gear">
             <span>临时装备</span>
             {(["weapon", "armor", "trinket"] as const).map((slot) => {
-              const gear = run.player.gear[slot] ? TEMP_GEAR.find((g) => g.id === run.player.gear[slot]) : null;
+              const slotIndex = slot === "weapon" ? 0 : slot === "armor" ? 1 : 2;
+              const template = run.player.gear[slotIndex];
+              const gear = template ? TEMP_GEAR[slotIndex][template - 1] : null;
               return <b key={slot}>{slot === "weapon" ? "武器" : slot === "armor" ? "护甲" : "护符"}：{gear?.name ?? "—"}</b>;
             })}
           </div>
@@ -889,7 +903,7 @@ export default function TurnGame() {
             <h2>选择一项天赋</h2>
             <p>第 {run.floor} 层里程碑</p>
             <div className="turn-talent-grid">
-              {run.talentOptions.map((id) => {
+              {talentOffer(run).map((id) => {
                 const talent = TALENTS[id];
                 return (
                   <button key={id} type="button" onClick={() => act(chooseTalent(run, id))}>

@@ -103,8 +103,8 @@ public struct RunMap has key {
 - 每层开始的状态都是上一层 `complete_floor_parts` 验证后的状态。
 - 背包/卷轴/天赋在链上状态里，Move 回放可复现。
 - 永久装备只存 `template_id`；装备 NFT 在玩家钱包。
-- **目标 Boss 词条尚未进 `RunMap`**：第 20 层的 2 个词条目前由前端 seed 派生，未写入链上状态（见 README「已知限制」）。补齐时新增 `boss_affixes_mask: u32` + `boss_variant: u8`，在 `start_run` 时生成。
-- **没有 `relics` 字段**：遗物已并入"临时装备"，即 `gear` 的 4 个槽位，来源是精英/Boss 击杀掉落与彩蛋。
+- **目标 Boss 词条在 `RunMap` 里**：`boss_affixes: u16` 由 `start_run` 按 seed 生成；第 20 层按掩码应用，Move 回放校验。
+- **没有 `relics` 字段**：遗物已并入"临时装备"，即 `gear` 的 3 个槽位（武器/护甲/护符），来源是精英/Boss 击杀掉落与彩蛋。
 - **没有独立随机流**：所有局内随机（战斗、反击、掉落、暴击、天赋三选一）都取 `run.rng` 这一个 LCG。
   进层时 `rng = floor_seed(seed, floor)`；每个动作按执行顺序消耗固定次数。因此「本地按同一规则执行同一动作序列」
   与「链上回放」逐步得到同一个状态——这是 §6.2 对拍成立的基础，**不要加只在一侧消耗随机数的分支**。
@@ -217,7 +217,7 @@ public fun finish_run(run: RunMap, registry: &mut BadgeRegistry, clock: &Clock, 
 | --- | --- | --- | --- | --- |
 | 1 | `reveal` | tile index | — | 未翻开；4 邻接已翻开；不在活怪 8 邻 |
 | 2 | `attack` | monster index | — | 目标存活；不耗 MP；触发反击 |
-| 3 | `skill` | monster index | skill index | 本职业 2 个主动之一；`mp >= cost`；扣 MP；不反击 |
+| 3 | `skill` | monster index | skill index | 本职业已选 2 个主动之一；`mp >= cost`；扣 MP；不反击 |
 | 4 | `item` | — | 0 药剂 / 1..N 卷轴下标 | 药剂 `potions > 0`；卷轴 `idx < scrolls.len && mp >= cost` |
 | 5 | `descend` | — | — | 本层已清；楼梯已开（普通层） |
 | 6 | `talent` | talent id | — | `pending_talent`；在 `talent_pool`（§6.2）里 |
@@ -336,7 +336,7 @@ src/
 
 ---
 
-## 9. 待做的 benchmark
+## 9. 验收 benchmark
 
 1. 单层 5×6、4–6 怪、30–50 actions 的 Move 回放 gas（按 3 段 part + finish 复测）。
 2. 对象大小（tiles/monsters/scrolls/gear）。
@@ -346,14 +346,14 @@ src/
 
 ---
 
-## 10. 回放与后续统计
+## 10. 回放与统计
 
-- `complete_floor_part` 的 actions 在交易里；`FloorCompleted { run_id, floor, kills, turns, next_floor, seed }` 事件，后续可查。
+- `complete_floor_part` 的 actions 在交易里；`FloorCompleted { run_id, floor, kills, turns, next_floor, seed }` 事件可查。
 - `RunMap` 里直接累计基础统计：
   - kills / elites / bosses
   - turns / potions_used / damage_taken
   - perfect_floors / floors_cleared
-- 这些统计本期只记录，不做任务系统；后续任务/成就直接读统计或从回放计算。
+- 这些统计用于成就、任务和回放分析。
 - 复杂条件（路线、特定击杀顺序、彩蛋）从完整 actions 回放计算。
-- 任务定义必须带 `ruleset_hash`；旧 run 用旧规则统计。
+- 统计定义必须带 `ruleset_hash`；旧 run 用旧规则统计。
 - 局内任务如果给 buff/卷轴，必须当时就进 Move 回放；纯统计/成就可后置。
