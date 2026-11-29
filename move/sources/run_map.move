@@ -643,6 +643,9 @@ public fun floor_kills(run: &RunMap): u64 { run.floor_kills }
 public fun keys(run: &RunMap): u64 { run.keys }
 public fun tile(run: &RunMap, idx: u64): Tile { *vector::borrow(&run.tiles, idx) }
 public fun monster(run: &RunMap, idx: u64): Monster { *vector::borrow(&run.monsters, idx) }
+public fun monster_kind(run: &RunMap, idx: u64): u8 { vector::borrow(&run.monsters, idx).kind }
+public fun elite_arena(run: &RunMap): bool { run.elite_arena }
+public fun boss_arena(run: &RunMap): bool { run.boss_arena }
 public fun tile_count(_run: &RunMap): u64 { TILE_COUNT }
 public fun tile_revealed(run: &RunMap, idx: u64): bool { vector::borrow(&run.tiles, idx).revealed }
 public fun monster_count(run: &RunMap): u64 { monster_len(run) }
@@ -672,6 +675,12 @@ public fun destroy_for_testing(run: RunMap) {
 #[test_only]
 public fun complete_floor_for_testing(run: &mut RunMap, actions: vector<Action>, next_seed: u64, ctx: &TxContext) {
     complete_floor_internal(run, actions, next_seed, ctx);
+}
+
+#[test_only]
+public fun enter_floor_for_testing(run: &mut RunMap, floor: u8) {
+    run.floor = floor;
+    enter_floor(run, floor);
 }
 
 #[test_only]

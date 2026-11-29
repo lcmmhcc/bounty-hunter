@@ -56,3 +56,23 @@ fun rejects_floor_without_killing_monsters() {
     run_map::destroy_for_testing(run);
     test_scenario::end(scenario);
 }
+
+#[test]
+fun elite_and_boss_arenas_have_one_target() {
+    let mut scenario = test_scenario::begin(@0x1);
+    let ctx = scenario.ctx();
+    let mut run = run_map::new_run_for_testing(0, 0, 99, ctx);
+
+    run_map::enter_floor_for_testing(&mut run, 10);
+    assert!(run_map::elite_arena(&run));
+    assert!(run_map::monster_count(&run) == 1);
+    assert!(run_map::monster_kind(&run, 0) == 2);
+
+    run_map::enter_floor_for_testing(&mut run, 20);
+    assert!(run_map::boss_arena(&run));
+    assert!(run_map::monster_count(&run) == 1);
+    assert!(run_map::monster_kind(&run, 0) == 3);
+
+    run_map::destroy_for_testing(run);
+    test_scenario::end(scenario);
+}

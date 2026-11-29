@@ -45,7 +45,7 @@ HOME=... /tmp/sui-bin/sui move test
 结果：
 
 ```text
-Test result: OK. Total tests: 13; passed: 13; failed: 0
+Test result: OK. Total tests: 14; passed: 14; failed: 0
 ```
 
 覆盖：
