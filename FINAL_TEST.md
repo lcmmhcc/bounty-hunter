@@ -651,20 +651,21 @@ talents: focus 升到 2 级，其余 1 级
 ### 9.2 门禁（本轮实跑）
 
 ```text
-sui move test       14/14 PASS
+sui move test       15/15 PASS
 npm run build       ✅
 npm run lint        ✅ 0 warnings
-npm run sim         ✅
-npm run replay      ✅ match: true
+npm run sim         ✅ 打穿 20 层
+npm run replay      ✅ match: true（706 个 Move action）
 npm run parity      ✅ 1–7 层指纹一致
+线上站点            ✅ 200
 ```
 
-### 9.3 明确未做（超出本次目标，已在 README 记录）
+### 9.3 后续设计项（C2/C6 已完成，其余为下一阶段）
 
 1. **严格逐条回放**：战斗伤害/反击/掉落 RNG 未从 Move 移植，链上清层由客户端按链上状态规划；
-2. **C2 三段 PTB**：每层仍是单段 `complete_floor_parts`；
-3. **C5 彩蛋 A/B 档**、**C6 每职业 9 张天赋**、**C13 七系卷轴**：内容层未展开；
-4. **5 个依赖阶段/召唤的词条**只有位标记，未真正生效。
+2. **C5 彩蛋 A/B 档**、**C6 职业专属 9 张天赋**（当前是共享 9 张）、**C13 七系卷轴**：内容层未展开；
+3. **5 个依赖阶段/召唤的词条**只有位标记，未真正生效；
+4. C2 三段 PTB 已完成（§6.16），C4 finish_run、C7 词条上链已完成（§6.5 / §6.15）。
 
 ### 9.4 链上资产快照
 
