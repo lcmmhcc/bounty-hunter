@@ -22,8 +22,35 @@ import "../styles/turn-hearth.css";
 
 type CombatFx = { id: number; kind: string; targets: string[]; amounts: Record<string, number> };
 
+/** Local snapshot of the current run so a refresh or accidental tab close can resume. */
+const SAVE_KEY = "abyss:run";
+
+type SavedRun = {
+  run: TurnRun;
+  chainRunId: string | null;
+  chainActionCursor: number;
+  chainNextSeed: number | null;
+  savedAt: number;
+};
+
+function readSave(): SavedRun | null {
+  try {
+    const raw = window.localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SavedRun;
+    return parsed?.run && parsed.run.phase === "explore" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearSave() {
+  window.localStorage.removeItem(SAVE_KEY);
+}
+
 export default function TurnGame() {
   const [screen, setScreen] = useState<"title" | "run">("title");
+  const [savedRun, setSavedRun] = useState<SavedRun | null>(() => readSave());
   const [classId, setClassId] = useState<ClassId>("blade");
   const [dungeon, setDungeon] = useState<DungeonId>("abyss");
   const [run, setRun] = useState<TurnRun | null>(null);
@@ -108,8 +135,33 @@ export default function TurnGame() {
     return bonus;
   };
 
+  useEffect(() => {
+    if (screen !== "run" || !run) return;
+    try {
+      window.localStorage.setItem(SAVE_KEY, JSON.stringify({
+        run, chainRunId, chainActionCursor, chainNextSeed, savedAt: Date.now(),
+      } satisfies SavedRun));
+    } catch {
+      // Storage quota or private mode: the run simply is not resumable.
+    }
+  }, [screen, run, chainRunId, chainActionCursor, chainNextSeed]);
+
   const begin = () => {
+    clearSave();
+    setSavedRun(null);
+    setChainRunId(null);
+    setChainActionCursor(0);
+    setChainNextSeed(null);
     setRun(startRun(classId, dungeon, Date.now(), forgeBonus()));
+    setScreen("run");
+  };
+
+  const resumeRun = () => {
+    if (!savedRun) return;
+    setRun(savedRun.run);
+    setChainRunId(savedRun.chainRunId);
+    setChainActionCursor(savedRun.chainActionCursor);
+    setChainNextSeed(savedRun.chainNextSeed);
     setScreen("run");
   };
 
@@ -267,6 +319,14 @@ export default function TurnGame() {
             </button>
             {chainStartMsg && <span>{chainStartMsg}</span>}
           </div>
+          {savedRun && (
+            <div className="turn-chain-start">
+              <button type="button" onClick={resumeRun}>
+                继续上局 · 第 {savedRun.run.floor} 层
+              </button>
+              <span>本地存档 {new Date(savedRun.savedAt).toLocaleString()}</span>
+            </div>
+          )}
           <p className="turn-footnote">本地回合制原型 · 链上回放与 zkLogin 随后接入</p>
         </div>
         {forgeOpen && (
@@ -527,6 +587,8 @@ export default function TurnGame() {
 
   const newRun = () => {
     if (run?.phase === "victory") saveMeta(badgePoints + 3, forged);
+    clearSave();
+    setSavedRun(null);
     setArmedSkill(null);
     setFx(null);
     setPlayerFx(null);
