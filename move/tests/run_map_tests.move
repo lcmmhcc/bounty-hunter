@@ -76,3 +76,37 @@ fun elite_and_boss_arenas_have_one_target() {
     run_map::destroy_for_testing(run);
     test_scenario::end(scenario);
 }
+
+#[test]
+fun advances_all_twenty_floors() {
+    let mut scenario = test_scenario::begin(@0x1);
+    let ctx = scenario.ctx();
+    let mut run = run_map::new_run_for_testing(0, 0, 20261129, ctx);
+    let mut floor = 1;
+    while (floor < 20) {
+        let count = run_map::monster_count(&run);
+        let mut i = 0;
+        let mut actions = vector[];
+        while (i < count) {
+            run_map::set_monster_hp_for_testing(&mut run, i, 1);
+            vector::push_back(&mut actions, run_map::attack_action(i as u8));
+            i = i + 1;
+        };
+        run_map::complete_floor_for_testing(&mut run, actions, (floor as u64) * 100, ctx);
+        floor = floor + 1;
+    };
+    // clear floor 20 to finish the run
+    let count = run_map::monster_count(&run);
+    let mut i = 0;
+    let mut actions = vector[];
+    while (i < count) {
+        run_map::set_monster_hp_for_testing(&mut run, i, 1);
+        vector::push_back(&mut actions, run_map::attack_action(i as u8));
+        i = i + 1;
+    };
+    run_map::complete_floor_for_testing(&mut run, actions, 2000, ctx);
+    assert!(run_map::floor(&run) == 20);
+    assert!(run_map::status(&run) == 1);
+    run_map::destroy_for_testing(run);
+    test_scenario::end(scenario);
+}

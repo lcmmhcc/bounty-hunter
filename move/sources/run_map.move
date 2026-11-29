@@ -408,7 +408,8 @@ fun reveal(run: &mut RunMap, idx: u64) {
 fun advance_turn(run: &mut RunMap) {
     run.turns = run.turns + 1;
     let mut i: u64 = 0;
-    while (i < MONSTER_COUNT) {
+    let mlen = monster_len(run);
+    while (i < mlen) {
         let m = vector::borrow_mut(&mut run.monsters, i);
         if (m.alive && m.active) {
             if (m.stunned > 0) { m.stunned = m.stunned - 1; }
