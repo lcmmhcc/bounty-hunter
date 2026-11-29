@@ -37,19 +37,3 @@ export function startRunTransaction(dungeonIndex: number): Transaction {
   return tx;
 }
 
-/** One-off helper: move a zkLogin Coin<SUI> object to another address. */
-export async function transferCoinObject(coinId: string, recipient: string, amount = 100_000_000) {
-  const { getZkLoginKeypair } = await import("../auth/zklogin");
-  const keypair = await getZkLoginKeypair();
-  if (!keypair) throw new Error("zkLogin keypair unavailable");
-  const tx = new Transaction();
-  tx.setGasBudget(20_000_000);
-  tx.setGasPayment([{ objectId: coinId, version: "200859891", digest: "2fmv199APhsvLJ4UCTDqKhCirCfiWZuwrXFZwN1T8iVy" }]);
-  const [part] = tx.splitCoins(tx.gas, [tx.pure.u64(amount)]);
-  tx.transferObjects([part], tx.pure.address(recipient));
-  const result = await grpcClient.signAndExecuteTransaction({
-    transaction: tx,
-    signer: enokiSigner(keypair as never) as never,
-  });
-  return result;
-}
