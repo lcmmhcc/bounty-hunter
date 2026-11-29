@@ -248,14 +248,26 @@ export const BOSS_VARIANTS: Record<DungeonId, { id: string; name: string; desc: 
   ],
 };
 
-export const BOSS_AFFIXES: { id: string; name: string; desc: string; hpPct?: number; atkPct?: number; physRes?: number; magicRes?: number; interval?: number }[] = [
-  { id: "frenzy", name: "狂暴", desc: "攻击 +20%", atkPct: 0.2 },
-  { id: "stonehide", name: "石肤", desc: "物抗 +15%", physRes: 15 },
-  { id: "voidskin", name: "虚空皮", desc: "魔抗 +15%", magicRes: 15 },
-  { id: "colossus", name: "巨像", desc: "最大生命 +25%", hpPct: 0.25 },
-  { id: "swift", name: "迅捷", desc: "特殊技间隔 -1 回合", interval: -1 },
-  { id: "warded", name: "咒印", desc: "物抗/魔抗 +8%", physRes: 8, magicRes: 8 },
+/** Boss affixes, indexed to match `run_map::boss_affixes` bit positions. */
+export const BOSS_AFFIXES: { id: string; name: string; desc: string; applied: boolean }[] = [
+  { id: "enrage", name: "狂暴提前", desc: "40% 血进入狂暴（单阶段暂不生效）", applied: false },
+  { id: "summon", name: "召唤强化", desc: "召唤物 HP/ATK +20%（无召唤物，暂不生效）", applied: false },
+  { id: "shieldcore", name: "护盾核心", desc: "每阶段开始获得护盾（单阶段暂不生效）", applied: false },
+  { id: "corrosion", name: "腐蚀领域", desc: "玩家治疗 -20%", applied: true },
+  { id: "counter", name: "反击强化", desc: "反击伤害 +10%", applied: true },
+  { id: "element", name: "元素亲和", desc: "物抗 +15%、魔抗 -10%", applied: true },
+  { id: "bloodthirst", name: "嗜血", desc: "击杀召唤物回血（无召唤物，暂不生效）", applied: false },
+  { id: "pressure", name: "时间压力", desc: "第 2 阶段特殊技更快（单阶段暂不生效）", applied: false },
 ];
+
+/** Two distinct affixes from the same seed-derived stream `run_map` uses. */
+export function rollBossAffixes(seed: number): number[] {
+  const raw = floorSeed(seed, 201);
+  const first = raw % 8;
+  let second = Math.floor(raw / 8) % 8;
+  while (second === first) second = (second + 1) % 8;
+  return [first, second];
+}
 
 const BOSS_STATS: Record<DungeonId, { hp: number; atk: number; physRes: number; magicRes: number; atkType: DamageType; lore: string }> = {
   abyss: { hp: 520, atk: 34, physRes: 25, magicRes: 20, atkType: "magic", lore: "深渊领主从王座上起身，裂隙在它身后睁开。" },
@@ -380,25 +392,17 @@ function createBossArena(run: TurnRun): void {
   run.monsters = {};
   run.player.hp = run.player.maxHp;
   run.player.potions += 1;
-  const shuffled = [...BOSS_AFFIXES];
-  for (let i = shuffled.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(next(run) * (i + 1));
-    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-  }
-  const affixes = shuffled.slice(0, 2);
+  const affixIds = run.bossAffixes;
+  const has = (id: string) => affixIds.includes(id);
   let hp = bossStats.hp;
   let atk = bossStats.atk;
   let physRes = bossStats.physRes;
   let magicRes = bossStats.magicRes;
   let interval = 3;
-  for (const affix of affixes) {
-    hp = Math.round(hp * (1 + (affix.hpPct ?? 0)));
-    atk = Math.round(atk * (1 + (affix.atkPct ?? 0)));
-    physRes += affix.physRes ?? 0;
-    magicRes += affix.magicRes ?? 0;
-    interval = Math.max(2, interval + (affix.interval ?? 0));
+  if (has("element")) {
+    physRes += 15;
+    magicRes -= 10;
   }
-  run.bossAffixes = affixes.map((a) => a.id);
   const variants = BOSS_VARIANTS[run.dungeon];
   run.bossVariant = variants[Math.floor(next(run) * variants.length)].id;
   const variant = variants.find((v) => v.id === run.bossVariant);
@@ -411,7 +415,8 @@ function createBossArena(run: TurnRun): void {
   };
   run.monsters[boss.id] = boss;
   run.selectedId = "boss";
-  log(run, `${dungeon.boss} 出现在你面前。词条：${affixes.map((a) => a.name).join(" / ")}；技能：${variant?.name ?? "未知"}。`, "epic");
+  const affixNames = BOSS_AFFIXES.filter((a) => has(a.id)).map((a) => a.name).join(" / ");
+  log(run, `${dungeon.boss} 出现在你面前。词条：${affixNames}；技能：${variant?.name ?? "未知"}。`, "epic");
 }
 
 export interface EquipmentBonus {
@@ -425,6 +430,7 @@ export interface EquipmentBonus {
 
 export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now(), bonus: EquipmentBonus = {}): TurnRun {
   const klass = CLASSES[classId];
+  const affixIds = rollBossAffixes(seed).map((bit) => BOSS_AFFIXES[bit].id);
   const run: TurnRun = {
     seed,
     rng: floorSeed(seed, 1),
@@ -444,7 +450,7 @@ export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()
     bossArena: false,
     eliteArena: false,
     pendingTalent: false,
-    bossAffixes: [],
+    bossAffixes: affixIds,
     bossVariant: "",
     shopBought: [],
     actions: [],
@@ -458,6 +464,8 @@ export function startRun(classId: ClassId, dungeon: DungeonId, seed = Date.now()
   run.player.magicRes += bonus.magicRes ?? 0;
   run.tiles = createTiles(run, 1);
   log(run, "无名猎人踏入深渊。第 10 层有精英，第 20 层是目标 Boss。", "system");
+  const rollNames = BOSS_AFFIXES.filter((a) => run.bossAffixes.includes(a.id)).map((a) => a.name).join(" / ");
+  log(run, `本局 Boss 词条：${rollNames}。`, "info");
   return run;
 }
 
@@ -473,6 +481,11 @@ function clone(run: TurnRun): TurnRun {
     shopBought: [...run.shopBought],
     actions: [...run.actions],
   };
+}
+
+/** 腐蚀领域：本局所有治疗 -20%。 */
+export function healScale(run: TurnRun): number {
+  return run.bossAffixes.includes("corrosion") ? 0.8 : 1;
 }
 
 export function isBlocked(run: TurnRun, x: number, y: number): boolean {
@@ -697,7 +710,8 @@ export function basicAttack(run: TurnRun): TurnRun {
   const forceCrit = p.classId === "ranger" && p.basicCount % 3 === 0;
   playerAttackDamage(nextRun, m, p.atk, "physical", forceCrit);
   if (m.alive) {
-    const raw = m.atk * m.counterRate;
+    const counterScale = nextRun.bossAffixes.includes("counter") ? 1.1 : 1;
+    const raw = m.atk * m.counterRate * counterScale;
     damagePlayer(nextRun, raw, m.attackType, `${m.name}的反击`);
   }
   if (nextRun.phase === "explore") advanceTurn(nextRun);
@@ -744,7 +758,7 @@ export function drinkPotion(run: TurnRun): TurnRun {
   const nextRun = clone(run);
   nextRun.actions.push({ kind: "potion" });
   nextRun.player.potions -= 1;
-  nextRun.player.hp = Math.min(nextRun.player.maxHp, nextRun.player.hp + Math.round(nextRun.player.maxHp * 0.45));
+  nextRun.player.hp = Math.min(nextRun.player.maxHp, nextRun.player.hp + Math.round(nextRun.player.maxHp * 0.45 * healScale(nextRun)));
   log(nextRun, "饮用药剂，恢复生命。", "good");
   advanceTurn(nextRun);
   return nextRun;
@@ -813,7 +827,7 @@ export function castScroll(run: TurnRun, index: number): TurnRun {
   nextRun.player.scrolls.splice(index, 1);
   const target = nextRun.selectedId ? nextRun.monsters[nextRun.selectedId] : null;
   if (scroll.kind === "heal") {
-    nextRun.player.hp = Math.min(nextRun.player.maxHp, nextRun.player.hp + Math.round(nextRun.player.maxHp * scroll.mult));
+    nextRun.player.hp = Math.min(nextRun.player.maxHp, nextRun.player.hp + Math.round(nextRun.player.maxHp * scroll.mult * healScale(nextRun)));
     log(nextRun, `${scroll.name}：恢复生命。`, "good");
   } else if (scroll.kind === "shield") {
     nextRun.player.shield += Math.round(nextRun.player.maxHp * scroll.mult);

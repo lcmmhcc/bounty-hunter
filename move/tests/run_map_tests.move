@@ -241,6 +241,8 @@ fun boss_affixes_pick_two_distinct_bits() {
         i = i + 1;
     };
     assert!(bits == 2, 3);
+    // Same constant as `rollBossAffixes(20261129)` in `src/game/turn.ts`.
+    assert!(mask_a == 80, 4);
     run_map::destroy_for_testing(a);
     run_map::destroy_for_testing(b);
     test_scenario::end(ts);
