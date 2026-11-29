@@ -6,6 +6,8 @@
 
 module bounty_hunter::run_map;
 
+use bounty_hunter::badge;
+
 use sui::event;
 use sui::random::{Self, Random};
 
@@ -618,7 +620,7 @@ public fun complete_floor(run: &mut RunMap, actions: vector<Action>, random: &Ra
     complete_floor_internal(run, actions, next_seed, ctx, false);
 }
 
-fun complete_floor_internal(run: &mut RunMap, actions: vector<Action>, next_seed: u64, ctx: &TxContext, safe: bool) {
+fun complete_floor_internal(run: &mut RunMap, actions: vector<Action>, next_seed: u64, ctx: &mut TxContext, safe: bool) {
     assert!(run.player == tx_context::sender(ctx), EWrongPlayer);
     assert!(run.phase == STATUS_ACTIVE, EFinished);
     assert!(vector::length(&actions) <= MAX_ACTIONS, ETooManyActions);
@@ -657,6 +659,7 @@ fun complete_floor_internal(run: &mut RunMap, actions: vector<Action>, next_seed
     if (run.floor == MAX_FLOOR) {
         run.phase = STATUS_FINISHED;
         run.seed = next_seed;
+        badge::mint_run_badge(3, 1, run.player, ctx);
     } else {
         run.floor = run.floor + 1;
         run.seed = next_seed;
@@ -726,7 +729,7 @@ public fun destroy_for_testing(run: RunMap) {
 }
 
 #[test_only]
-public fun complete_floor_for_testing(run: &mut RunMap, actions: vector<Action>, next_seed: u64, ctx: &TxContext) {
+public fun complete_floor_for_testing(run: &mut RunMap, actions: vector<Action>, next_seed: u64, ctx: &mut TxContext) {
     complete_floor_internal(run, actions, next_seed, ctx, false);
 }
 

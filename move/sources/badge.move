@@ -1,12 +1,13 @@
 // Copyright (c) Abyss Bounty
-// Owned badges minted at settlement.
-
+// Soulbound boss badges minted by run_map::complete_floor.
 module bounty_hunter::badge;
 
 use sui::clock::{Self, Clock};
 use sui::event;
 
-public struct Badge has key, store {
+const FLOOR20_BOSS_KIND: u16 = 3;
+
+public struct Badge has key {
     id: UID,
     kind: u16,
     season: u64,
@@ -19,35 +20,21 @@ public struct BadgeMinted has copy, drop {
     season: u64,
 }
 
-public(package) fun mint_badge(
-    kind: u16,
-    season: u64,
-    recipient: address,
-    clock: &Clock,
-    ctx: &mut TxContext,
-) {
-    let badge = Badge {
-        id: object::new(ctx),
-        kind,
-        season,
-        minted_at_ms: clock::timestamp_ms(clock),
-    };
+public(package) fun mint_badge(kind: u16, season: u64, recipient: address, clock: &Clock, ctx: &mut TxContext) {
+    let badge = Badge { id: object::new(ctx), kind, season, minted_at_ms: clock::timestamp_ms(clock) };
     event::emit(BadgeMinted { owner: recipient, kind, season });
     transfer::transfer(badge, recipient);
 }
 
-public fun kind(badge: &Badge): u16 {
-    badge.kind
+public(package) fun mint_run_badge(kind: u16, season: u64, recipient: address, ctx: &mut TxContext) {
+    let badge = Badge { id: object::new(ctx), kind, season, minted_at_ms: 0 };
+    event::emit(BadgeMinted { owner: recipient, kind, season });
+    transfer::transfer(badge, recipient);
 }
 
-public fun season(badge: &Badge): u64 {
-    badge.season
-}
-
-/// Forge points: floor-20 boss badge = 3, other boss badges = 2.
-public fun forge_points(badge: &Badge): u64 {
-    if (badge.kind == 3) 3 else 2
-}
+public fun kind(badge: &Badge): u16 { badge.kind }
+public fun season(badge: &Badge): u64 { badge.season }
+public fun forge_points(badge: &Badge): u64 { if (badge.kind == FLOOR20_BOSS_KIND) 3 else 2 }
 
 public(package) fun burn(badge: Badge) {
     let Badge { id, .. } = badge;

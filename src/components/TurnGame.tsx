@@ -55,7 +55,7 @@ export default function TurnGame() {
     "getOwnedObjects",
     {
       owner: account?.address ?? "",
-      filter: { StructType: `${ORIGINAL_PACKAGE_ID}::badge::Badge` },
+      filter: { StructType: `${RUN_MAP_PACKAGE_ID || ORIGINAL_PACKAGE_ID}::badge::Badge` },
       options: { showContent: true },
     },
     { enabled: Boolean(account?.address) },
@@ -204,7 +204,7 @@ export default function TurnGame() {
     if (points < 6) { setChainMsg("徽章点数不足（需要 6 点）"); return; }
     const tx = new TransactionBlock();
     tx.moveCall({
-      target: `${PACKAGE_ID}::equipment::forge`,
+      target: `${RUN_MAP_PACKAGE_ID}::equipment::forge`,
       arguments: [
         tx.makeMoveVec({ objects: chosen.map((id) => tx.object(id)) }),
         tx.pure(slot),

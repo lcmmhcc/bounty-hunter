@@ -6,10 +6,7 @@ import type { MoveAction } from "../game/moveReplay";
  * Kept separate from the legacy testnet `run` package so the two can coexist
  * until the new engine is deployed and validated end-to-end.
  */
-export const RUN_MAP_PACKAGE_ID =
-  import.meta.env.VITE_TESTNET_RUN_MAP_PACKAGE_ID ??
-  import.meta.env.VITE_RUN_MAP_PACKAGE_ID ??
-  "";
+export const RUN_MAP_PACKAGE_ID = "0xb8343d2ab980a674879c1c99287fed0f82f22c51968f6a3a829d52943f0e6fd2";
 
 
 export function startRunMapTransaction(classId: number, dungeon: number): Transaction {
