@@ -85,6 +85,10 @@ export async function sponsorAndExecuteKind(kindBytes: Uint8Array): Promise<stri
 }
 
 
+export async function getEnokiSession() {
+  return getFlow().getSession();
+}
+
 export async function getZkLoginAddress(): Promise<string | null> {
   const keypair = await getZkLoginKeypair();
   return keypair?.getPublicKey().toSuiAddress() ?? null;
