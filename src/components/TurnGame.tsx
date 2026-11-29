@@ -416,15 +416,14 @@ export default function TurnGame() {
       const keypair = await getZkLoginKeypair();
       if (!keypair) throw new Error("zkLogin keypair 不可用");
       if (!RUN_MAP_PACKAGE_ID) throw new Error("VITE_RUN_MAP_PACKAGE_ID 未配置");
-      // Replay the local combat actions, then top up attacks against whatever is
-      // still alive on chain. Reveals stay local: the on-chain floor only needs the
-      // kills, and a reveal the chain considers blocked would abort the whole replay.
-      const pending = run.actions.slice(chainActionCursor)
-        .filter((a) => a.kind === "attack" || a.kind === "skill" || a.kind === "scroll" || a.kind === "potion");
-      if (!pending.length) throw new Error("本层还没有可回放的动作");
+      // Only plain attacks replay verbatim: items and skills carry local counters
+      // (potions/scrolls/MP) that the chain tracks separately, so replaying them can
+      // abort the whole floor. Everything else is finished by the top-up below.
+      const pending = run.actions.slice(chainActionCursor).filter((a) => a.kind === "attack");
       const before = await grpcClient.getObject({ objectId: chainRunId, include: { json: true } });
       const chainFields = before.object.json as ChainRunFields | null;
       const actions = [...toMoveActions(pending), ...topUpAttacks(chainFields ?? {})];
+      if (!actions.length) throw new Error("链上本层已经清空");
       const floorTx = completeFloorMapTransaction(chainRunId, actions);
       const result = await grpcClient.signAndExecuteTransaction({
         transaction: floorTx,
