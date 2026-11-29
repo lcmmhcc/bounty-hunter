@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { ConnectButton, useCurrentAccount, useSignAndExecuteTransactionBlock, useSuiClient, useSuiClientQuery } from "@mysten/dapp-kit";
+import { ConnectButton, useCurrentAccount, useSignAndExecuteTransactionBlock, useSuiClient, useSuiClientContext, useSuiClientQuery } from "@mysten/dapp-kit";
 import { TransactionBlock } from "@mysten/sui.js/transactions";
 import { Transaction } from "@mysten/sui/transactions";
 import { ORIGINAL_PACKAGE_ID, PACKAGE_ID } from "../constants";
 import { beginGoogleLogin, getZkLoginAddress, getZkLoginKeypair, zkLoginConfigured } from "../auth/zklogin";
 import { enokiSigner, grpcClient, startRunTransaction } from "../sui/grpc";
+import { RUN_MAP_PACKAGE_ID } from "../sui/runMap";
 import type { ClassId } from "../game/types";
 import {
   BOSS_AFFIXES, BOSS_VARIANTS, CLASSES, DUNGEONS, SCROLLS, TALENTS, TEMP_GEAR, basicAttack, buyShopItem, canReveal, castScroll,
@@ -34,6 +35,7 @@ export default function TurnGame() {
     try { return JSON.parse(window.localStorage.getItem("abyss:forged") ?? "[]") as string[]; } catch { return []; }
   });
   const account = useCurrentAccount();
+  const { network: suiNetwork, selectNetwork } = useSuiClientContext();
   const [chainMsg, setChainMsg] = useState("");
   const [zkAddress, setZkAddress] = useState<string | null>(null);
   const [zkMsg, setZkMsg] = useState("");
@@ -117,6 +119,7 @@ export default function TurnGame() {
     setChainStarting(true);
     setChainStartMsg("正在请求 Sui Random seed…");
     const dungeonIndex = dungeon === "abyss" ? 0 : dungeon === "stone" ? 1 : 2;
+    const classIndex = classId === "blade" ? 0 : classId === "ranger" ? 1 : 2;
     const tx = new TransactionBlock();
     tx.moveCall({
       target: `${PACKAGE_ID}::run::start_run`,
@@ -134,7 +137,28 @@ export default function TurnGame() {
       setChainStartMsg(`链上开局成功 · Run ${created.objectId.slice(0, 8)}…`);
     };
     try {
-      if (zkAddress && !account) {
+      if (suiNetwork === "devnet" && account) {
+        if (!RUN_MAP_PACKAGE_ID) throw new Error("VITE_RUN_MAP_PACKAGE_ID 未配置");
+        const devTx = new TransactionBlock();
+        devTx.moveCall({
+          target: `${RUN_MAP_PACKAGE_ID}::run_map::start_run`,
+          arguments: [devTx.pure(classIndex), devTx.pure(dungeonIndex), devTx.object("0x8")],
+        });
+        await new Promise<void>((resolve, reject) => {
+          signAndExecute({ transactionBlock: devTx, options: { showObjectChanges: true } }, {
+            onSuccess: (result) => {
+              const created = result.objectChanges?.find((c) => c.type === "created" && "objectType" in c && c.objectType?.endsWith("::run_map::RunMap"));
+              const createdId = created && "objectId" in created ? created.objectId : undefined;
+              if (createdId) setChainRunId(createdId);
+              setRun(startRun(classId, dungeon, Date.now(), forgeBonus()));
+              setScreen("run");
+              setChainStartMsg(`Devnet run_map 开局成功 · ${createdId?.slice(0, 8) ?? ""}`);
+              resolve();
+            },
+            onError: reject,
+          });
+        });
+      } else if (zkAddress && !account) {
         const keypair = await getZkLoginKeypair();
         if (!keypair) throw new Error("zkLogin keypair 不可用");
         setChainStartMsg("zkLogin 签名并执行 gRPC 交易…");
@@ -279,6 +303,11 @@ export default function TurnGame() {
           </div>
 
           <div className="turn-meta-row">
+          <div className="turn-network-switch">
+            <span>NETWORK</span>
+            <button type="button" className={suiNetwork === "testnet" ? "is-active" : ""} onClick={() => selectNetwork("testnet")}>Testnet</button>
+            <button type="button" className={suiNetwork === "devnet" ? "is-active" : ""} onClick={() => selectNetwork("devnet")}>Devnet</button>
+          </div>
             <button type="button" className="turn-meta-btn" onClick={() => setForgeOpen(true)}>
               徽章 / 锻造 <b>{badgePoints}</b>
             </button>

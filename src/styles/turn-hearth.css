@@ -1367,3 +1367,29 @@
   color: #f0cf9c;
   cursor: pointer;
 }
+
+.turn-network-switch {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid #6b4522;
+  border-radius: 5px;
+  background: rgba(20, 10, 5, 0.6);
+  color: #b99b72;
+  font-size: 9px;
+}
+.turn-network-switch button {
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: #b99b72;
+  font-size: 9px;
+  cursor: pointer;
+}
+.turn-network-switch button.is-active {
+  border-color: #e8b65c;
+  color: #ffe0a0;
+  background: rgba(232, 182, 92, 0.12);
+}
