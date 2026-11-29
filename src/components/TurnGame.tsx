@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { ConnectButton, useCurrentAccount, useSignAndExecuteTransactionBlock, useSuiClient, useSuiClientQuery } from "@mysten/dapp-kit";
+import { ConnectButton, useCurrentAccount, useSuiClient, useSuiClientQuery } from "@mysten/dapp-kit";
 import { TransactionBlock } from "@mysten/sui.js/transactions";
 import { ORIGINAL_PACKAGE_ID, PACKAGE_ID } from "../constants";
 import { beginGoogleLogin, getZkLoginAddress, getZkLoginKeypair, zkLoginConfigured } from "../auth/zklogin";
 import { enokiSigner, grpcClient } from "../sui/grpc";
-import { RUN_MAP_PACKAGE_ID, completeFloorMapTransaction, startRunMapTransaction } from "../sui/runMap";
+import { BADGE_REGISTRY_ID, RUN_MAP_PACKAGE_ID, completeFloorMapTransaction, finishRunTransaction, startRunMapTransaction } from "../sui/runMap";
 import type { ClassId } from "../game/types";
 import {
   BOSS_AFFIXES, BOSS_VARIANTS, CLASSES, DUNGEONS, SCROLLS, TALENTS, TEMP_GEAR, basicAttack, buyShopItem, canReveal, castScroll,
@@ -35,6 +35,7 @@ export default function TurnGame() {
   });
   const account = useCurrentAccount();
   const [chainMsg, setChainMsg] = useState("");
+  const [badgeClaimed, setBadgeClaimed] = useState(false);
   const [zkAddress, setZkAddress] = useState<string | null>(null);
   const [zkMsg, setZkMsg] = useState("");
   const [chainStarting, setChainStarting] = useState(false);
@@ -49,7 +50,6 @@ export default function TurnGame() {
   const [combatMsg, setCombatMsg] = useState("");
   const [fx, setFx] = useState<CombatFx | null>(null);
   const [playerFx, setPlayerFx] = useState<string | null>(null);
-  const { mutate: signAndExecute, isPending: chainPending } = useSignAndExecuteTransactionBlock();
   const suiClient = useSuiClient();
   const { data: ownedBadges } = useSuiClientQuery(
     "getOwnedObjects",
@@ -119,65 +119,35 @@ export default function TurnGame() {
     setChainStartMsg("正在请求 Sui Random seed…");
     const dungeonIndex = dungeon === "abyss" ? 0 : dungeon === "stone" ? 1 : 2;
     const classIndex = classId === "blade" ? 0 : classId === "ranger" ? 1 : 2;
-    const tx = new TransactionBlock();
-    tx.moveCall({
-      target: `${PACKAGE_ID}::run::start_run`,
-      arguments: [tx.pure(dungeonIndex), tx.object("0x8")],
-    });
-    const applySeed = async (result: { objectChanges?: { type: string; objectType?: string; objectId?: string }[] | null }) => {
-      const created = result.objectChanges?.find((change) => change.type === "created" && change.objectType?.endsWith("::run::Run"));
-      if (!created?.objectId) throw new Error("start_run 未返回 Run");
-      const object = await suiClient.getObject({ id: created.objectId, options: { showContent: true } });
-      const fields = (object.data?.content as { fields?: { seed?: string | number } } | undefined)?.fields;
-      const seed = Number(fields?.seed ?? Date.now());
-      setRun(startRun(classId, dungeon, seed, forgeBonus()));
-      setChainRunId(created.objectId);
-      setScreen("run");
-      setChainStartMsg(`链上开局成功 · Run ${created.objectId.slice(0, 8)}…`);
-    };
     try {
-      if (zkAddress && !account) {
-        const keypair = await getZkLoginKeypair();
-        if (!keypair) throw new Error("zkLogin keypair 不可用");
-        setChainStartMsg("zkLogin 签名并执行 gRPC 交易…");
-        if (!RUN_MAP_PACKAGE_ID) throw new Error("VITE_RUN_MAP_PACKAGE_ID 未配置");
-        const result = await grpcClient.signAndExecuteTransaction({
-          transaction: startRunMapTransaction(classIndex, dungeonIndex),
-          signer: enokiSigner(keypair as never) as never,
-        });
-        const digest = (result as { Transaction?: { digest?: string } }).Transaction?.digest ?? "unknown";
-        const owned = await grpcClient.listOwnedObjects({
-          owner: zkAddress,
-          limit: 50,
-        });
-        const latest = [...owned.objects]
-          .filter((o) => o.type?.endsWith("::run_map::RunMap"))
-          .sort((a, b) => Number(b.version) - Number(a.version))[0];
-        const runId = latest?.objectId;
-        let seed = Date.now();
-        if (runId) {
-          const object = await grpcClient.getObject({ objectId: runId, include: { json: true } });
-          const fields = object.object.json as { seed?: string | number } | null;
-          seed = fields?.seed !== undefined ? Number(BigInt(fields.seed) & 0xffffffffn) : seed;
-          setChainRunId(runId);
-        }
-        setChainActionCursor(0);
-        setRun(startRun(classId, dungeon, seed, forgeBonus()));
-        setScreen("run");
-        setChainStartMsg(`Testnet run_map 开局成功：${digest.slice(0, 12)}…`);
-      } else {
-        await new Promise<void>((resolve, reject) => {
-          signAndExecute(
-            { transactionBlock: tx, options: { showObjectChanges: true } },
-            {
-              onSuccess: (result) => {
-                applySeed(result).then(resolve).catch(reject);
-              },
-              onError: reject,
-            },
-          );
-        });
+      const keypair = await getZkLoginKeypair();
+      if (!keypair) throw new Error("zkLogin keypair 不可用");
+      setChainStartMsg("zkLogin 签名并执行 gRPC 交易…");
+      if (!RUN_MAP_PACKAGE_ID) throw new Error("VITE_RUN_MAP_PACKAGE_ID 未配置");
+      const result = await grpcClient.signAndExecuteTransaction({
+        transaction: startRunMapTransaction(classIndex, dungeonIndex),
+        signer: enokiSigner(keypair as never) as never,
+      });
+      const digest = (result as { Transaction?: { digest?: string } }).Transaction?.digest ?? "unknown";
+      const owned = await grpcClient.listOwnedObjects({
+        owner: zkAddress as string,
+        limit: 50,
+      });
+      const latest = [...owned.objects]
+        .filter((o) => o.type?.endsWith("::run_map::RunMap"))
+        .sort((a, b) => Number(b.version) - Number(a.version))[0];
+      const runId = latest?.objectId;
+      let seed = Date.now();
+      if (runId) {
+        const object = await grpcClient.getObject({ objectId: runId, include: { json: true } });
+        const fields = object.object.json as { seed?: string | number } | null;
+        seed = fields?.seed !== undefined ? Number(BigInt(fields.seed) & 0xffffffffn) : seed;
+        setChainRunId(runId);
       }
+      setChainActionCursor(0);
+      setRun(startRun(classId, dungeon, seed, forgeBonus()));
+      setScreen("run");
+      setChainStartMsg(`Testnet run_map 开局成功：${digest.slice(0, 12)}…`);
     } catch (error) {
       setChainStartMsg(`链上开局失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
@@ -202,36 +172,26 @@ export default function TurnGame() {
       chosen.push(badge.id);
     }
     if (points < 6) { setChainMsg("徽章点数不足（需要 6 点）"); return; }
-    const tx = new TransactionBlock();
-    tx.moveCall({
-      target: `${RUN_MAP_PACKAGE_ID}::equipment::forge`,
-      arguments: [
-        tx.makeMoveVec({ objects: chosen.map((id) => tx.object(id)) }),
-        tx.pure(slot),
-        tx.pure(item),
-        tx.pure(1),
-        tx.object("0x6"),
-      ],
-    });
-    if (zkAddress && !account) {
-      try {
-        const keypair = await getZkLoginKeypair();
-        if (!keypair) { setChainMsg("zkLogin keypair 不可用"); return; }
-        setChainMsg("zkLogin 签名中…");
-        const result = await suiClient.signAndExecuteTransactionBlock({ signer: keypair, transactionBlock: tx });
-        setChainMsg(`zkLogin 锻造成功：${result.digest.slice(0, 12)}…`);
-      } catch (error) {
-        setChainMsg(`zkLogin 锻造失败：${error instanceof Error ? error.message : String(error)}`);
-      }
-      return;
+    try {
+      const keypair = await getZkLoginKeypair();
+      if (!keypair) { setChainMsg("zkLogin keypair 不可用"); return; }
+      setChainMsg("zkLogin 签名中…");
+      const tx = new TransactionBlock();
+      tx.moveCall({
+        target: `${RUN_MAP_PACKAGE_ID}::equipment::forge`,
+        arguments: [
+          tx.makeMoveVec({ objects: chosen.map((id) => tx.object(id)) }),
+          tx.pure(slot),
+          tx.pure(item),
+          tx.pure(1),
+          tx.object("0x6"),
+        ],
+      });
+      const result = await suiClient.signAndExecuteTransactionBlock({ signer: keypair, transactionBlock: tx });
+      setChainMsg(`链上锻造成功：${result.digest.slice(0, 12)}…`);
+    } catch (error) {
+      setChainMsg(`链上锻造失败：${error instanceof Error ? error.message : String(error)}`);
     }
-    signAndExecute(
-      { transactionBlock: tx },
-      {
-        onSuccess: (result) => setChainMsg(`链上锻造成功：${result.digest.slice(0, 12)}…`),
-        onError: (error) => setChainMsg(`锻造失败：${error.message}`),
-      },
-    );
   };
 
   if (screen === "title" || !run) {
@@ -351,9 +311,9 @@ export default function TurnGame() {
                   ))}
                 </div>
                 <div className="turn-chain-actions">
-                  <button type="button" disabled={chainPending || chainPoints < 6} onClick={() => { void forgeOnChain(0, 0); }}>链上锻造 · 灰烬之刃</button>
-                  <button type="button" disabled={chainPending || chainPoints < 6} onClick={() => { void forgeOnChain(1, 0); }}>链上锻造 · 铁誓</button>
-                  <button type="button" disabled={chainPending || chainPoints < 6} onClick={() => { void forgeOnChain(2, 0); }}>链上锻造 · 猎手印记</button>
+                  <button type="button" disabled={chainPoints < 6} onClick={() => { void forgeOnChain(0, 0); }}>链上锻造 · 灰烬之刃</button>
+                  <button type="button" disabled={chainPoints < 6} onClick={() => { void forgeOnChain(1, 0); }}>链上锻造 · 铁誓</button>
+                  <button type="button" disabled={chainPoints < 6} onClick={() => { void forgeOnChain(2, 0); }}>链上锻造 · 猎手印记</button>
                 </div>
                 {chainMsg && <div className="turn-chain-msg">{chainMsg}</div>}
               </div>
@@ -365,46 +325,54 @@ export default function TurnGame() {
     );
   }
 
+  /**
+   * Floor 20 only marks the run FINISHED on chain; the badge is claimed in a
+   * separate signature so `BadgeRegistry` can reject a second claim.
+   */
+  const claimBadge = async () => {
+    if (!chainRunId || !BADGE_REGISTRY_ID) { setChainMsg("链上没有可领取的 Run"); return; }
+    setChainMsg("正在领取徽章…");
+    try {
+      const keypair = await getZkLoginKeypair();
+      if (!keypair) throw new Error("zkLogin keypair 不可用");
+      const result = await grpcClient.signAndExecuteTransaction({
+        transaction: finishRunTransaction(chainRunId),
+        signer: enokiSigner(keypair as never) as never,
+      });
+      const digest = (result as { Transaction?: { digest?: string } }).Transaction?.digest ?? "unknown";
+      setBadgeClaimed(true);
+      setChainRunId(null);
+      setChainMsg(`徽章已领取并上链：${digest.slice(0, 12)}…`);
+    } catch (error) {
+      setChainMsg(`领取失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
   const syncFloor = async (): Promise<number | null> => {
     if (!chainRunId || (!account && !zkAddress)) return null;
     setChainSyncMsg("正在提交本层…");
-    const tx = new TransactionBlock();
-    tx.moveCall({
-      target: `${PACKAGE_ID}::run::bench_complete_floor`,
-      arguments: [tx.object(chainRunId), tx.object("0x8")],
-    });
     try {
-      if (zkAddress && !account) {
-        const keypair = await getZkLoginKeypair();
-        if (!keypair) throw new Error("zkLogin keypair 不可用");
-        if (!RUN_MAP_PACKAGE_ID) throw new Error("VITE_RUN_MAP_PACKAGE_ID 未配置");
-        const pending = run.actions
-          .slice(chainActionCursor)
-          .filter((a) => a.kind === "attack" || a.kind === "skill" || a.kind === "scroll" || a.kind === "potion");
-        if (!pending.length) throw new Error("本层还没有可回放的动作");
-        const floorTx = completeFloorMapTransaction(chainRunId, toMoveActions(pending));
-        const result = await grpcClient.signAndExecuteTransaction({
-          transaction: floorTx,
-          signer: enokiSigner(keypair as never) as never,
-        });
-        const digest = (result as { Transaction?: { digest?: string } }).Transaction?.digest ?? "unknown";
-        const updated = await grpcClient.getObject({ objectId: chainRunId, include: { json: true } });
-        const fields = updated.object.json as { seed?: string | number } | null;
-        const nextSeed = fields?.seed !== undefined ? Number(BigInt(fields.seed) & 0xffffffffn) : null;
-        setChainActionCursor(run.actions.length);
-        setChainNextSeed(nextSeed);
-        setChainSynced(true);
-        setChainSyncMsg(`Testnet run_map 本层成功：${digest.slice(0, 12)}…${nextSeed !== null ? " seed 已同步" : ""}`);
-        return nextSeed;
-      } else {
-        await new Promise<void>((resolve, reject) => {
-          signAndExecute({ transactionBlock: tx }, {
-            onSuccess: (result) => { setChainSyncMsg(`链上本层成功：${result.digest.slice(0, 12)}…`); setChainSynced(true); resolve(); },
-            onError: reject,
-          });
-        });
-      }
-      return run.seed;
+      const keypair = await getZkLoginKeypair();
+      if (!keypair) throw new Error("zkLogin keypair 不可用");
+      if (!RUN_MAP_PACKAGE_ID) throw new Error("VITE_RUN_MAP_PACKAGE_ID 未配置");
+      const pending = run.actions
+        .slice(chainActionCursor)
+        .filter((a) => a.kind === "attack" || a.kind === "skill" || a.kind === "scroll" || a.kind === "potion");
+      if (!pending.length) throw new Error("本层还没有可回放的动作");
+      const floorTx = completeFloorMapTransaction(chainRunId, toMoveActions(pending));
+      const result = await grpcClient.signAndExecuteTransaction({
+        transaction: floorTx,
+        signer: enokiSigner(keypair as never) as never,
+      });
+      const digest = (result as { Transaction?: { digest?: string } }).Transaction?.digest ?? "unknown";
+      const updated = await grpcClient.getObject({ objectId: chainRunId, include: { json: true } });
+      const fields = updated.object.json as { seed?: string | number } | null;
+      const nextSeed = fields?.seed !== undefined ? Number(BigInt(fields.seed) & 0xffffffffn) : null;
+      setChainActionCursor(run.actions.length);
+      setChainNextSeed(nextSeed);
+      setChainSynced(true);
+      setChainSyncMsg(`Testnet run_map 本层成功：${digest.slice(0, 12)}…${nextSeed !== null ? " seed 已同步" : ""}`);
+      return nextSeed;
     } catch (error) {
       setChainSyncMsg(`链上本层失败：${error instanceof Error ? error.message : String(error)}`);
       return null;
@@ -587,8 +555,13 @@ export default function TurnGame() {
             动作 {run.actions.length}
           </button>
           {chainRunId && (
-            <button type="button" className="turn-sync-btn" disabled={chainSynced} onClick={() => { void syncFloor(); }} title="链上演练：提交 bench_complete_floor">
+            <button type="button" className="turn-sync-btn" disabled={chainSynced} onClick={() => { void syncFloor(); }} title="链上回放：提交本层动作">
               {chainSynced ? "已提交" : "链上本层"}
+            </button>
+          )}
+          {chainRunId && run.floor === 20 && arenaClear && (
+            <button type="button" className="turn-sync-btn" disabled={badgeClaimed} onClick={() => { void claimBadge(); }} title="第 20 层目标 Boss 徽章，每 Boss/赛季/玩家限 1 枚">
+              {badgeClaimed ? "已领取" : "领取徽章"}
             </button>
           )}
           <button type="button" onClick={newRun}>退出</button>
