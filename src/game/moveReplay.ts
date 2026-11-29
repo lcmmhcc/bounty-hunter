@@ -42,9 +42,9 @@ export function toMoveActions(actions: TurnAction[]): MoveAction[] {
       case "skill":
         return { kind: MOVE_ACTION.skill, target: monsterIndex(action.target), value: action.index };
       case "scroll":
-        return { kind: MOVE_ACTION.item, target: action.index, value: 0 };
+        return { kind: MOVE_ACTION.item, target: action.index, value: 1 };
       case "potion":
-        return { kind: MOVE_ACTION.item, target: NO_TARGET, value: 1 };
+        return { kind: MOVE_ACTION.item, target: NO_TARGET, value: 0 };
       case "descend":
         return { kind: MOVE_ACTION.descend, target: 0, value: 0 };
       case "talent":

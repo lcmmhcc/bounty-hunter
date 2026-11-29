@@ -156,7 +156,11 @@ match:   true
 
 - PackageID：`0x71151a151f639c7cb838f3a1f21ffbc458e905456344d344395b00df943eb7b9`
 - 首个 Testnet RunMap（zkLogin 开局）：`0x45f2c8457e6b22b43c5075c6e199b2cf13aaa06ebe98d32ea4b07694789277da`
-- 前端已接入 `run_map::start_run` 和 `run_map::complete_floor_parts`。
+- 前端已接入 `run_map::start_run` 和 `run_map::complete_floor_parts_safe`；
+- zkLogin 前端已真实提交：
+  - floor 1：`AJttZb5PqjYg...`
+  - floor 2：`ECSUtucKrHQY...`
+- 链上 RunMap 已到 floor 2。
 
 ## 6.3 Devnet 完整局
 

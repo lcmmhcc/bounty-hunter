@@ -26,7 +26,7 @@ export function completeFloorMapTransaction(runId: string, actions: MoveAction[]
   if (!RUN_MAP_PACKAGE_ID) throw new Error("VITE_RUN_MAP_PACKAGE_ID 未配置");
   const tx = new Transaction();
   tx.moveCall({
-    target: `${RUN_MAP_PACKAGE_ID}::run_map::complete_floor_parts`,
+    target: `${RUN_MAP_PACKAGE_ID}::run_map::complete_floor_parts_safe`,
     arguments: [
       tx.object(runId),
       tx.pure.vector("u8", actions.map((a) => a.kind)),
