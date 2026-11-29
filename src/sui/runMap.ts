@@ -6,26 +6,26 @@ import type { MoveAction } from "../game/moveReplay";
  * Kept separate from the legacy testnet `run` package so the two can coexist
  * until the new engine is deployed and validated end-to-end.
  */
-export const RUN_MAP_PACKAGE_ID = "0x8867305a42f25184eb6a934ef2e70100d99d22c99d5a571e3264cb58c53438ea";
+export const RUN_MAP_PACKAGE_ID = "0x686f2f04961acae13ad1b4faa0a48452e9f43b44c09a0be465c95639050a2e20";
 
 /** Shared `badge::BadgeRegistry`, created by the package's `init` at publish time. */
-export const BADGE_REGISTRY_ID = "0x52fd620abbdf0b116b9ce7764dae22f95418049471798dbd45c46e161a4dc4a1";
+export const BADGE_REGISTRY_ID = "0xffe03ec25c81ed17dc42377e0f38bec3a95c2042d3823d6d8bf8ad20c2058b45";
 
 
 export function startRunMapTransaction(classId: number, dungeon: number, equipmentIds: string[] = []): Transaction {
   if (!RUN_MAP_PACKAGE_ID) throw new Error("VITE_RUN_MAP_PACKAGE_ID 未配置");
   const tx = new Transaction();
   if (equipmentIds.length > 0) {
-    // Forged gear is passed by value so the chain can verify ownership, then handed back.
+    // PTBs cannot pass vector<Equipment> by value, so the package exposes one
+    // entry per loadout size; gear is verified by being owned and handed straight back.
+    const count = Math.min(3, equipmentIds.length);
+    const suffix = count === 1 ? "" : String(count);
     tx.moveCall({
-      target: `${RUN_MAP_PACKAGE_ID}::run_map::start_run_with_equipment`,
+      target: `${RUN_MAP_PACKAGE_ID}::run_map::start_run_with_equipment${suffix}`,
       arguments: [
         tx.pure.u8(classId),
         tx.pure.u8(dungeon),
-        tx.makeMoveVec({
-          type: `${RUN_MAP_PACKAGE_ID}::equipment::Equipment`,
-          elements: equipmentIds.map((id) => tx.object(id)),
-        }),
+        ...equipmentIds.slice(0, count).map((id) => tx.object(id)),
         tx.object("0x8"),
       ],
     });

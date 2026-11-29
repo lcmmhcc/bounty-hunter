@@ -207,7 +207,7 @@ fun start_run_with_equipment_applies_bonuses_and_returns_the_nfts() {
     let weapon = test_scenario::take_from_sender<Equipment>(&ts);
     let armor = test_scenario::take_from_sender<Equipment>(&ts);
     let ctx = test_scenario::ctx(&mut ts);
-    run_map::start_run_with_seed_and_equipment(0, 0, vector[weapon, armor], 20261129, ctx);
+    run_map::start_run_with_seed_and_equipment2(0, 0, weapon, armor, 20261129, ctx);
     test_scenario::next_tx(&mut ts, @0x1);
 
     let run = test_scenario::take_from_sender<run_map::RunMap>(&ts);

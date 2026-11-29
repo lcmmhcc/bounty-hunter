@@ -15,8 +15,8 @@ import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 import { decodeSuiPrivateKey } from '@mysten/sui/cryptography';
 import { SuiGrpcClient } from '@mysten/sui/grpc';
 
-const PKG = process.env.RUN_MAP_PACKAGE_ID ?? '0x8867305a42f25184eb6a934ef2e70100d99d22c99d5a571e3264cb58c53438ea';
-const REGISTRY = process.env.BADGE_REGISTRY_ID ?? '0x52fd620abbdf0b116b9ce7764dae22f95418049471798dbd45c46e161a4dc4a1';
+const PKG = process.env.RUN_MAP_PACKAGE_ID ?? '0x686f2f04961acae13ad1b4faa0a48452e9f43b44c09a0be465c95639050a2e20';
+const REGISTRY = process.env.BADGE_REGISTRY_ID ?? '0xffe03ec25c81ed17dc42377e0f38bec3a95c2042d3823d6d8bf8ad20c2058b45';
 const SUI = process.env.SUI_BIN ?? '/tmp/sui-bin/sui';
 const SUI_HOME = process.env.SUI_HOME ?? '/tmp/sui-home';
 const CLOCK = '0x8';

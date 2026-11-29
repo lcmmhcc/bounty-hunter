@@ -149,32 +149,71 @@ public fun start_run(class: u8, target_dungeon: u8, random: &Random, ctx: &mut T
     start_run_with_seed(class, target_dungeon, seed, ctx);
 }
 
-/// Boss gear keeps its bonuses on the RunMap: pass up to three owned Equipment
-/// objects, they are read, applied and handed straight back to the sender.
+/// Boss gear keeps its bonuses on the RunMap. A Programmable Transaction cannot
+/// pass `vector<Equipment>` by value, so each loadout size gets its own entry.
 public fun start_run_with_equipment(
     class: u8,
     target_dungeon: u8,
-    items: vector<Equipment>,
+    a: Equipment,
     random: &Random,
     ctx: &mut TxContext,
 ) {
     let seed = random::new_generator(random, ctx).generate_u64();
-    start_run_with_seed_and_equipment(class, target_dungeon, items, seed, ctx);
+    let mut run = new_run_checked(class, target_dungeon, seed, ctx);
+    apply_equipment(&mut run, a, ctx);
+    transfer::transfer(run, tx_context::sender(ctx));
 }
 
-public fun start_run_with_seed_and_equipment(
+public fun start_run_with_seed_and_equipment2(
     class: u8,
     target_dungeon: u8,
-    items: vector<Equipment>,
+    a: Equipment,
+    b: Equipment,
     seed: u64,
     ctx: &mut TxContext,
 ) {
+    let mut run = new_run_checked(class, target_dungeon, seed, ctx);
+    apply_equipment(&mut run, a, ctx);
+    apply_equipment(&mut run, b, ctx);
+    transfer::transfer(run, tx_context::sender(ctx));
+}
+
+public fun start_run_with_equipment2(
+    class: u8,
+    target_dungeon: u8,
+    a: Equipment,
+    b: Equipment,
+    random: &Random,
+    ctx: &mut TxContext,
+) {
+    let seed = random::new_generator(random, ctx).generate_u64();
+    let mut run = new_run_checked(class, target_dungeon, seed, ctx);
+    apply_equipment(&mut run, a, ctx);
+    apply_equipment(&mut run, b, ctx);
+    transfer::transfer(run, tx_context::sender(ctx));
+}
+
+public fun start_run_with_equipment3(
+    class: u8,
+    target_dungeon: u8,
+    a: Equipment,
+    b: Equipment,
+    c: Equipment,
+    random: &Random,
+    ctx: &mut TxContext,
+) {
+    let seed = random::new_generator(random, ctx).generate_u64();
+    let mut run = new_run_checked(class, target_dungeon, seed, ctx);
+    apply_equipment(&mut run, a, ctx);
+    apply_equipment(&mut run, b, ctx);
+    apply_equipment(&mut run, c, ctx);
+    transfer::transfer(run, tx_context::sender(ctx));
+}
+
+fun new_run_checked(class: u8, target_dungeon: u8, seed: u64, ctx: &mut TxContext): RunMap {
     assert!(class < 3, EInvalidAction);
     assert!(target_dungeon < 3, EInvalidAction);
-    assert!(vector::length(&items) <= 3, EInvalidAction);
-    let mut run = new_run(class, target_dungeon, seed, ctx);
-    apply_equipment(&mut run, items, ctx);
-    transfer::transfer(run, tx_context::sender(ctx));
+    new_run(class, target_dungeon, seed, ctx)
 }
 
 /// Mirrors the forged-equipment bonuses in `TurnGame.forgeBonus`; crit has no
@@ -188,25 +227,19 @@ fun gear_bonus(slot: u8, item: u8): (u64, u64, u64, u64, u64) {
     else (0, 0, 0, 0, 0)
 }
 
-fun apply_equipment(run: &mut RunMap, mut items: vector<Equipment>, ctx: &mut TxContext) {
-    let mut loadout: u16 = 0;
-    while (vector::length(&items) > 0) {
-        let item_nft = vector::pop_back(&mut items);
-        let slot = equipment::slot(&item_nft);
-        let item = equipment::item(&item_nft);
-        let (atk, mag, hp, pr, mr) = gear_bonus(slot, item);
-        run.atk = run.atk + atk;
-        run.mag = run.mag + mag;
-        run.max_hp = run.max_hp + hp;
-        run.hp = run.hp + hp;
-        run.phys_res = run.phys_res + pr;
-        run.magic_res = run.magic_res + mr;
-        let shift: u8 = slot * 4;
-        loadout = loadout | ((((item as u16) + 1) << shift));
-        equipment::give_back(item_nft, tx_context::sender(ctx));
-    };
-    vector::destroy_empty(items);
-    run.loadout = loadout;
+fun apply_equipment(run: &mut RunMap, item_nft: Equipment, ctx: &mut TxContext) {
+    let slot = equipment::slot(&item_nft);
+    let item = equipment::item(&item_nft);
+    let (atk, mag, hp, pr, mr) = gear_bonus(slot, item);
+    run.atk = run.atk + atk;
+    run.mag = run.mag + mag;
+    run.max_hp = run.max_hp + hp;
+    run.hp = run.hp + hp;
+    run.phys_res = run.phys_res + pr;
+    run.magic_res = run.magic_res + mr;
+    let shift: u8 = slot * 4;
+    run.loadout = run.loadout | ((((item as u16) + 1) << shift));
+    equipment::give_back(item_nft, tx_context::sender(ctx));
 }
 
 public fun start_run_with_seed(class: u8, target_dungeon: u8, seed: u64, ctx: &mut TxContext) {
