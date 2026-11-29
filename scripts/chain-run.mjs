@@ -207,15 +207,20 @@ console.log(`run ${runId}`);
 for (let attempt = 0; attempt < 80; attempt += 1) {
   const run = readRun(runId);
   const floor = num(run.floor);
-  const phase = num(run.phase);
-  if (phase !== 0) {
-    console.log(`finished: phase ${phase} floor ${floor} kills ${num(run.kills)}`);
-    const claim = await send(finishTx(runId));
-    const badgeId = createdBadge(claim.digest);
-    console.log(`finish_run digest ${claim.digest} badge ${badgeId ?? 'none'}`);
+  // RunMap packs victory/defeat/boss/elite into one flags byte.
+  const flags = num(run.flags);
+  const victory = (flags & 1) !== 0;
+  const defeat = (flags & 2) !== 0;
+  if (victory || defeat) {
+    console.log(`finished: ${victory ? 'victory' : 'defeat'} floor ${floor} kills ${num(run.kills)}`);
+    if (victory) {
+      const claim = await send(finishTx(runId));
+      const badgeId = createdBadge(claim.digest);
+      console.log(`finish_run digest ${claim.digest} badge ${badgeId ?? 'none'}`);
+    }
     break;
   }
-  const required = num(run.elite_arena) || num(run.boss_arena) ? 1 : 4;
+  const required = (flags & 12) !== 0 ? 1 : 4;
   if (num(run.floor_kills) >= required) {
     console.log(`floor ${floor} already cleared, waiting for replay`);
     continue;
@@ -231,4 +236,4 @@ for (let attempt = 0; attempt < 80; attempt += 1) {
   }
 }
 
-console.log(JSON.stringify({ runId, badged: true }, null, 2));
+console.log(JSON.stringify({ runId }, null, 2));

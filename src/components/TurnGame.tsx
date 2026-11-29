@@ -432,12 +432,13 @@ export default function TurnGame() {
       });
       const digest = (result as { Transaction?: { digest?: string } }).Transaction?.digest ?? "unknown";
       const updated = await grpcClient.getObject({ objectId: chainRunId, include: { json: true } });
-      const fields = updated.object.json as { seed?: string | number; phase?: string | number } | null;
+      const fields = updated.object.json as { seed?: string | number; flags?: string | number } | null;
       const nextSeed = fields?.seed !== undefined ? Number(BigInt(fields.seed) & 0xffffffffn) : null;
-      const phase = fields?.phase !== undefined ? Number(fields.phase) : 0;
+      // RunMap packs victory/defeat into `flags` (bit 0 = victory).
+      const flags = fields?.flags !== undefined ? Number(fields.flags) : 0;
       setChainActionCursor(run.actions.length);
       setChainNextSeed(nextSeed);
-      setChainFinished(phase === 1);
+      setChainFinished((flags & 1) !== 0);
       setChainSynced(true);
       setChainSyncMsg(`Testnet run_map 本层成功：${digest.slice(0, 12)}…${nextSeed !== null ? " seed 已同步" : ""}`);
       return nextSeed;
