@@ -561,6 +561,31 @@ fun create_boss_arena(run: &mut RunMap) {
     run.floor_kills = 0;
 }
 
+
+#[allow(lint(public_random))]
+public fun complete_floor_parts(
+    run: &mut RunMap,
+    kinds: vector<u8>,
+    targets: vector<u8>,
+    values: vector<u64>,
+    random: &Random,
+    ctx: &mut TxContext,
+) {
+    let len = vector::length(&kinds);
+    assert!(len == vector::length(&targets) && len == vector::length(&values), EInvalidAction);
+    let mut actions = vector[];
+    let mut i = 0;
+    while (i < len) {
+        vector::push_back(&mut actions, Action {
+            kind: *vector::borrow(&kinds, i),
+            target: *vector::borrow(&targets, i),
+            value: *vector::borrow(&values, i),
+        });
+        i = i + 1;
+    };
+    complete_floor(run, actions, random, ctx);
+}
+
 #[allow(lint(public_random))]
 public fun complete_floor(run: &mut RunMap, actions: vector<Action>, random: &Random, ctx: &mut TxContext) {
     let next_seed = random::new_generator(random, ctx).generate_u64();
