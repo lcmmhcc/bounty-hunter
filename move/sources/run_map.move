@@ -6,12 +6,15 @@
 
 module bounty_hunter::run_map;
 
-use bounty_hunter::badge;
+use bounty_hunter::badge::{Self, BadgeRegistry};
 
+use sui::clock::Clock;
 use sui::event;
 use sui::random::{Self, Random};
 
 const MAX_FLOOR: u8 = 20;
+const SEASON: u64 = 1;
+const BOSS_BADGE_KIND: u16 = 3;
 const TILE_COUNT: u64 = 30;
 const MONSTER_COUNT: u64 = 4;
 const MAX_ACTIONS: u64 = 1024;
@@ -620,7 +623,7 @@ public fun complete_floor(run: &mut RunMap, actions: vector<Action>, random: &Ra
     complete_floor_internal(run, actions, next_seed, ctx, false);
 }
 
-fun complete_floor_internal(run: &mut RunMap, actions: vector<Action>, next_seed: u64, ctx: &mut TxContext, safe: bool) {
+fun complete_floor_internal(run: &mut RunMap, actions: vector<Action>, next_seed: u64, ctx: &TxContext, safe: bool) {
     assert!(run.player == tx_context::sender(ctx), EWrongPlayer);
     assert!(run.phase == STATUS_ACTIVE, EFinished);
     assert!(vector::length(&actions) <= MAX_ACTIONS, ETooManyActions);
@@ -659,7 +662,6 @@ fun complete_floor_internal(run: &mut RunMap, actions: vector<Action>, next_seed
     if (run.floor == MAX_FLOOR) {
         run.phase = STATUS_FINISHED;
         run.seed = next_seed;
-        badge::mint_run_badge(3, 1, run.player, ctx);
     } else {
         run.floor = run.floor + 1;
         run.seed = next_seed;
@@ -724,6 +726,19 @@ public fun new_run_for_testing(class: u8, target_dungeon: u8, seed: u64, ctx: &m
 
 #[test_only]
 public fun destroy_for_testing(run: RunMap) {
+    let RunMap { id, .. } = run;
+    object::delete(id);
+}
+
+/// Claim the floor-20 boss badge for a finished run.
+///
+/// Floor 20 only flips the run to `STATUS_FINISHED`; the badge is minted here so
+/// the claim is a separate signature and the per-(player, boss, season) limit can
+/// be enforced by `BadgeRegistry`. The run object is burned on success.
+public fun finish_run(run: RunMap, registry: &mut BadgeRegistry, clock: &Clock, ctx: &mut TxContext) {
+    assert!(run.player == tx_context::sender(ctx), EWrongPlayer);
+    assert!(run.floor == MAX_FLOOR && run.phase == STATUS_FINISHED, EFinished);
+    badge::claim_badge(registry, BOSS_BADGE_KIND, run.class / 16, SEASON, run.player, clock, ctx);
     let RunMap { id, .. } = run;
     object::delete(id);
 }

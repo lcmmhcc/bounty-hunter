@@ -2,20 +2,11 @@
 # This file contains metadata about published versions of this package in different environments
 # This file SHOULD be committed to source control
 
-[published.devnet]
-chain-id = "0c71c159"
-published-at = "0x5f98353783ec3a1c8072fd3b1ef5ed1a258df3849ed33a14b96a65a5d25e73e8"
-original-id = "0x5e6c77fd1360a6b40eb4e00877bc8331b0c7beee9c897c2f5d5492ca5690f025"
-version = 2
-toolchain-version = "1.85.1"
-build-config = { flavor = "sui", edition = "2024" }
-upgrade-capability = "0x441c36863bdb671ab97400ffe1a5a31c33794f5846a09e786d657ce3b50f0bb4"
-
 [published.testnet]
 chain-id = "4c78adac"
-published-at = "0x7693729a8ed59015b37d9559ce472b58b6d8eb34e69336e4f03bf725d7834450"
-original-id = "0x7693729a8ed59015b37d9559ce472b58b6d8eb34e69336e4f03bf725d7834450"
+published-at = "0x1bd88152edf4df5ce2cf51c42dd7a0436e82a968778ce5fbf1a6416d87dcc9c3"
+original-id = "0x1bd88152edf4df5ce2cf51c42dd7a0436e82a968778ce5fbf1a6416d87dcc9c3"
 version = 1
 toolchain-version = "1.85.1"
 build-config = { flavor = "sui", edition = "2024" }
-upgrade-capability = "0xd043a421eb8b19079c6f0479be8a53d64ac463e819cc9334521aba6cf78f10e2"
+upgrade-capability = "0x8943680aa42296f6bc1525b429a6ff4d012b9908f9cfeb7245ffc2f57ce45414"

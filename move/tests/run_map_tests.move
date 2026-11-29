@@ -1,7 +1,9 @@
 #[test_only]
 module bounty_hunter::run_map_tests;
 
+use bounty_hunter::badge::{Self, Badge};
 use bounty_hunter::run_map;
+use sui::clock;
 use sui::test_scenario;
 
 #[test]
@@ -109,4 +111,70 @@ fun advances_all_twenty_floors() {
     assert!(run_map::status(&run) == 1);
     run_map::destroy_for_testing(run);
     test_scenario::end(scenario);
+}
+
+#[test]
+fun finish_run_claims_badge_and_burns_run() {
+    let mut ts = test_scenario::begin(@0x1);
+    let ctx = test_scenario::ctx(&mut ts);
+    let mut registry = badge::new_registry_for_testing(ctx);
+    let mut run = run_map::new_run_for_testing(0, 2, 20261129, ctx);
+    run_map::enter_floor_for_testing(&mut run, 20);
+    run_map::set_monster_hp_for_testing(&mut run, 0, 1);
+    run_map::complete_floor_for_testing(&mut run, vector[run_map::attack_action(0)], 2000, ctx);
+    assert!(run_map::status(&run) == 1);
+    assert!(run_map::floor(&run) == 20);
+
+    run_map::finish_run(run, &mut registry, clock::borrow(), ctx);
+    assert!(badge::has_claimed(&registry, @0x1, 2, 1));
+
+    test_scenario::next_tx(&mut ts, @0x1);
+    let claimed = test_scenario::take_from_sender<Badge>(&ts);
+    assert!(badge::kind(&claimed) == 3);
+    assert!(badge::boss(&claimed) == 2);
+    assert!(badge::forge_points(&claimed) == 3);
+    badge::burn(claimed);
+
+    badge::destroy_registry_for_testing(registry);
+    test_scenario::end(ts);
+}
+
+#[test]
+#[expected_failure(abort_code = 1)]
+fun finish_run_rejects_second_claim_of_same_boss() {
+    let mut ts = test_scenario::begin(@0x1);
+    let ctx = test_scenario::ctx(&mut ts);
+    let mut registry = badge::new_registry_for_testing(ctx);
+
+    let mut first = run_map::new_run_for_testing(0, 1, 20261129, ctx);
+    run_map::enter_floor_for_testing(&mut first, 20);
+    run_map::set_monster_hp_for_testing(&mut first, 0, 1);
+    run_map::complete_floor_for_testing(&mut first, vector[run_map::attack_action(0)], 2000, ctx);
+    run_map::finish_run(first, &mut registry, clock::borrow(), ctx);
+
+    let mut second = run_map::new_run_for_testing(0, 1, 7, ctx);
+    run_map::enter_floor_for_testing(&mut second, 20);
+    run_map::set_monster_hp_for_testing(&mut second, 0, 1);
+    run_map::complete_floor_for_testing(&mut second, vector[run_map::attack_action(0)], 3000, ctx);
+    run_map::finish_run(second, &mut registry, clock::borrow(), ctx);
+
+    // Unreachable: the second claim aborts. Keeps every value consumed for the compiler.
+    badge::destroy_registry_for_testing(registry);
+    test_scenario::next_tx(&mut ts, @0x1);
+    test_scenario::end(ts);
+}
+
+#[test]
+#[expected_failure(abort_code = 9)]
+fun finish_run_rejects_unfinished_run() {
+    let mut ts = test_scenario::begin(@0x1);
+    let ctx = test_scenario::ctx(&mut ts);
+    let mut registry = badge::new_registry_for_testing(ctx);
+    let run = run_map::new_run_for_testing(0, 0, 20261129, ctx);
+    run_map::finish_run(run, &mut registry, clock::borrow(), ctx);
+
+    // Unreachable: an unfinished run aborts. Keeps every value consumed for the compiler.
+    badge::destroy_registry_for_testing(registry);
+    test_scenario::next_tx(&mut ts, @0x1);
+    test_scenario::end(ts);
 }

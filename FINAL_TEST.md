@@ -249,6 +249,37 @@ tx.moveCall({
 3. `Monster.counter_rate` 未被 `attack` 读取，精英/Boss 的反击率和普通怪一样。
 4. 数值仍偏紧：不做资源翻格、不喝药、不用技能的朴素打法会在第 3 层 `EPlayerDead`（abort 6）。当前能通关靠的是"免费翻宝箱 + 药水 + 8MP 技能"的组合，这本身就说明平衡没留余量。
 
+## 6.5 finish_run + BadgeRegistry（C4 落地，2026-11-29）
+
+第 20 层不再直接 mint 徽章，改成两步：`complete_floor` 只把 `phase` 置为 `FINISHED`，再由 `finish_run` 领取并销毁 Run。
+
+### 改动
+
+- `run_map::finish_run(run, registry, clock, ctx)`：校验 `floor == 20 && phase == FINISHED && player == sender`，通过 `BadgeRegistry` 去重后 mint，最后销毁 `RunMap`；
+- `badge.move` 新增共享对象 `BadgeRegistry`（`init` 时创建）与 `ClaimKey { player, boss, season }`；`Badge` 增加 `boss` 字段，`minted_at_ms` 改为取 `Clock`（原来恒为 0）；
+- 前端：`finishRunTransaction()` + 第 20 层清场后的「领取徽章」按钮；
+- `sui move test` 补 3 个用例：领取并销毁 Run、同一 Boss 二次领取 abort 1、未通关领取 abort 9。
+
+### 部署与实测
+
+| 项目 | 值 |
+| --- | --- |
+| 新包 | `0x1bd88152edf4df5ce2cf51c42dd7a0436e82a968778ce5fbf1a6416d87dcc9c3` |
+| BadgeRegistry（共享） | `0x313b92dcbcaeef7e7db1a89ac9202846433ff8fb84fda2a7a8ac5b412f9a44c3` |
+| 发布 digest | `GNeuakpjC7M2MYE9nrN81qDrXS55siUm2517gaRsUbCd` |
+| 20 层 run | `0xccb64dda0ec917722c6685fd28d1be27afc5b485bbe93ce29e597c401de75b0c` |
+| finish_run digest | `6E2apPqKE3hNcMeFDhVwxajXipjpj1zxuhqSbdcFmoNY` |
+| 徽章 | `0x05d0a15bf5add2b8e7beaa37b4e156126e764e5e622f15db92fc8e2c76529a94`（kind 3 / boss 2 / season 1 / minted_at_ms 1795940373393） |
+| Run 销毁 | ✅ 领取后 `sui client object` 返回 not found |
+
+验证口径：
+
+- 20 层由 `scripts/chain-run.mjs` 跑通（`phase = 1`），随后 `finish_run` 成功、RunMap 被销毁、徽章落到玩家地址；
+- 同 Boss 二次领取由 Move 单测覆盖（`finish_run_rejects_second_claim_of_same_boss`，abort code 1）；
+- `npm run build` / `npm run lint` / `npm run sim` / `npm run replay`（`match: true`）/ `sui move test`（11/11）全部通过。
+
+> §6.4 记录的是旧包 `0xb834…6fd2` 的历史验收；当前前端已切到 `0x1bd881…c9c3`。
+
 ## 7. 已知限制
 
 1. **Move 回放仍是 bench 版本**

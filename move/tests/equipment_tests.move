@@ -12,8 +12,8 @@ const PLAYER: address = @0xA;
 fun forges_with_six_points() {
     let mut ts = test_scenario::begin(PLAYER);
     let ctx = test_scenario::ctx(&mut ts);
-    let b1 = badge::new_for_testing(3, 1, ctx);
-    let b2 = badge::new_for_testing(3, 1, ctx);
+    let b1 = badge::new_for_testing(3, 0, 1, ctx);
+    let b2 = badge::new_for_testing(3, 0, 1, ctx);
     equipment::forge(vector[b1, b2], 0, 1, 1, clock::borrow(), ctx);
     test_scenario::next_tx(&mut ts, PLAYER);
 
@@ -29,7 +29,7 @@ fun forges_with_six_points() {
 fun rejects_three_points() {
     let mut ts = test_scenario::begin(PLAYER);
     let ctx = test_scenario::ctx(&mut ts);
-    let b = badge::new_for_testing(3, 1, ctx);
+    let b = badge::new_for_testing(3, 0, 1, ctx);
     equipment::forge(vector[b], 0, 0, 1, clock::borrow(), ctx);
     test_scenario::end(ts);
 }
@@ -39,8 +39,8 @@ fun rejects_three_points() {
 fun rejects_invalid_slot() {
     let mut ts = test_scenario::begin(PLAYER);
     let ctx = test_scenario::ctx(&mut ts);
-    let b1 = badge::new_for_testing(3, 1, ctx);
-    let b2 = badge::new_for_testing(3, 1, ctx);
+    let b1 = badge::new_for_testing(3, 0, 1, ctx);
+    let b2 = badge::new_for_testing(3, 0, 1, ctx);
     equipment::forge(vector[b1, b2], 3, 0, 1, clock::borrow(), ctx);
     test_scenario::end(ts);
 }

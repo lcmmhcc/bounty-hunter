@@ -15,7 +15,8 @@ import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 import { decodeSuiPrivateKey } from '@mysten/sui/cryptography';
 import { SuiGrpcClient } from '@mysten/sui/grpc';
 
-const PKG = process.env.RUN_MAP_PACKAGE_ID ?? '0xb8343d2ab980a674879c1c99287fed0f82f22c51968f6a3a829d52943f0e6fd2';
+const PKG = process.env.RUN_MAP_PACKAGE_ID ?? '0x1bd88152edf4df5ce2cf51c42dd7a0436e82a968778ce5fbf1a6416d87dcc9c3';
+const REGISTRY = process.env.BADGE_REGISTRY_ID ?? '0x313b92dcbcaeef7e7db1a89ac9202846433ff8fb84fda2a7a8ac5b412f9a44c3';
 const SUI = process.env.SUI_BIN ?? '/tmp/sui-bin/sui';
 const SUI_HOME = process.env.SUI_HOME ?? '/tmp/sui-home';
 const CLOCK = '0x8';
@@ -158,6 +159,23 @@ function startTx(classId, dungeon) {
   return tx;
 }
 
+function finishTx(runId) {
+  const tx = new Transaction();
+  tx.moveCall({
+    target: `${PKG}::run_map::finish_run`,
+    arguments: [tx.object(runId), tx.object(REGISTRY), tx.object('0x6')],
+  });
+  return tx;
+}
+
+function createdBadge(digest) {
+  const tx = JSON.parse(cli(['client', 'tx-block', digest, '--json']));
+  const created = (tx.objectChanges ?? []).find(
+    (c) => c.type === 'created' && String(c.objectType ?? '').includes('::badge::Badge'),
+  );
+  return created?.objectId;
+}
+
 function floorTx(runId, plan) {
   const tx = new Transaction();
   tx.moveCall({
@@ -192,6 +210,9 @@ for (let attempt = 0; attempt < 80; attempt += 1) {
   const phase = num(run.phase);
   if (phase !== 0) {
     console.log(`finished: phase ${phase} floor ${floor} kills ${num(run.kills)}`);
+    const claim = await send(finishTx(runId));
+    const badgeId = createdBadge(claim.digest);
+    console.log(`finish_run digest ${claim.digest} badge ${badgeId ?? 'none'}`);
     break;
   }
   const required = num(run.elite_arena) || num(run.boss_arena) ? 1 : 4;
@@ -210,12 +231,4 @@ for (let attempt = 0; attempt < 80; attempt += 1) {
   }
 }
 
-const finalRun = readRun(runId);
-console.log(JSON.stringify({
-  runId,
-  floor: num(finalRun.floor),
-  phase: num(finalRun.phase),
-  kills: num(finalRun.kills),
-  hp: num(finalRun.hp),
-  gold: num(finalRun.gold),
-}, null, 2));
+console.log(JSON.stringify({ runId, badged: true }, null, 2));

@@ -6,7 +6,10 @@ import type { MoveAction } from "../game/moveReplay";
  * Kept separate from the legacy testnet `run` package so the two can coexist
  * until the new engine is deployed and validated end-to-end.
  */
-export const RUN_MAP_PACKAGE_ID = "0xb8343d2ab980a674879c1c99287fed0f82f22c51968f6a3a829d52943f0e6fd2";
+export const RUN_MAP_PACKAGE_ID = "0x1bd88152edf4df5ce2cf51c42dd7a0436e82a968778ce5fbf1a6416d87dcc9c3";
+
+/** Shared `badge::BadgeRegistry`, created by the package's `init` at publish time. */
+export const BADGE_REGISTRY_ID = "0x313b92dcbcaeef7e7db1a89ac9202846433ff8fb84fda2a7a8ac5b412f9a44c3";
 
 
 export function startRunMapTransaction(classId: number, dungeon: number): Transaction {
@@ -31,6 +34,20 @@ export function completeFloorMapTransaction(runId: string, actions: MoveAction[]
       tx.pure.vector("u64", actions.map((a) => a.value)),
       tx.object("0x8"),
     ],
+  });
+  return tx;
+}
+
+/**
+ * Floor 20 only flips the run to FINISHED; the boss badge is claimed separately so
+ * the registry can enforce one badge per (player, boss, season) and burn the run.
+ */
+export function finishRunTransaction(runId: string): Transaction {
+  if (!RUN_MAP_PACKAGE_ID) throw new Error("VITE_RUN_MAP_PACKAGE_ID 未配置");
+  const tx = new Transaction();
+  tx.moveCall({
+    target: `${RUN_MAP_PACKAGE_ID}::run_map::finish_run`,
+    arguments: [tx.object(runId), tx.object(BADGE_REGISTRY_ID), tx.object("0x6")],
   });
   return tx;
 }
