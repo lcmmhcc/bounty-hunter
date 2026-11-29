@@ -142,7 +142,7 @@ match:   true
     `0xcc2c403a06a57301353ccf22adf0fbf4e9001d0f1f90757059284155e1299f91`
   - 真实 `complete_floor_parts` 已成功执行（4 只怪，17 个动作）：
     `WL6qNcqdRz2Bvj5Z5QyE28pfBBEg8hRK8hkoTs2z8tc`
-  - 链上状态已推进到第 10 层（已完成 9 层真实回放，使用 safe 测试回放入口和护盾 item）。
+  - 链上完整 20 层已跑通：`floor=20`，`phase=1`，`kills=74`，最终对象版本 894630。最后一笔交易：`HswX32kc5QgmU36cwLLsWCAUcbQTRdoD1D5PKzxu4YdA`。
 
 因此 `run_map` 还未成功部署，真实 745 actions 回放尚未上链。
 
