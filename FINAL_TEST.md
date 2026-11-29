@@ -286,6 +286,26 @@ tx.moveCall({
 - 线上标题页与第 1 层棋盘实测渲染正常（5×6 格、FLOOR 01/20、SEED、四个动作按钮）；
 - 产物中包含「领取徽章」按钮文案，说明 `finish_run` 入口已随构建上线。
 
+## 6.6 本地存档 / 继续上局（2026-11-29）
+
+`src/components/TurnGame.tsx` 现在每次局内状态变化都把整局快照写进 `localStorage`
+
+```ts
+{ run, chainRunId, chainActionCursor, chainNextSeed, savedAt }
+```
+
+- 重新打开页面时，标题页出现「继续上局 · 第 N 层」（带存档时间），点击恢复局面和链上游标；
+- `开始下潜` / `退出` 会清掉快照，避免复活旧局；
+- 只认 `phase === "explore"` 的快照，已结束或损坏的 JSON 直接忽略。
+
+实测（`localhost:5174`，真 Chrome）：
+
+1. 开局 → 翻开 1 格，`localStorage["abyss:run"]` 为 `floor 1 / turn 1 / actions 1 / revealed 2`；
+2. 刷新页面 → 标题页出现「继续上局 · 第 1 层 · 2026/11/29 16:24:30」；
+3. 点击恢复 → 棋盘回到 `FLOOR 01`、`回合 1`、`动作 1`、28 格未探索 + 入口 + 已翻 1 格。
+
+部署：提交 `2aa5c12` 推送后 Vercel 重建成功，线上 bundle `assets/index-bce532cb.js` 含该入口。
+
 ## 7. 已知限制
 
 1. **Move 回放仍是 bench 版本**
