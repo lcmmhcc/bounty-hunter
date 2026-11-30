@@ -22,14 +22,15 @@
 
 只有**已经部署在 Testnet/Devnet 上的链上数据**才需要保持兼容。判断标准：
 
-1. **已上链的对象结构**（`RunMap`、`Badge`、`Equipment` 的字段）——已有真实对象存在于链上，改字段会破坏已存在的对象。
+1. **已上链的对象结构**（`RunMap`、`Badge`、`Relic` 的字段）——已有真实对象存在于链上，改字段会破坏已存在的对象。
 2. **已上链的模块函数签名**——已被前端或其他交易引用。
 3. **Move 包升级**——`Published.toml` 中的 package ID 与 `Move.lock` 的升级策略。
 
 对以上内容：
 
 - 可以**新增**字段/函数；不要**删除或改变**已有字段的顺序与类型。
-- `RunMap` 有 VM 的 **32 字段上限**；新增前先确认余量，必要时打包字段（历史上 `class`/`target_dungeon` 就打包过一次）。
+- `RunMap` 有 VM 的 **32 字段上限**（Testnet 实测 `max_fields_in_struct = 32`；源码现在 34 个字段，已溢出）。新增前先确认余量，必要时打包字段（历史上 `class`/`target_dungeon` 就打包过一次）。**不要用 `dynamic_field` 给 RunMap 挂"新字段"来绕过它**：那样老对象读不到新数据，等于把不兼容藏起来了。
+- 内容（怪物、被动、数值）不要塞进 `RunMap`：它容量够（`max_move_object_size = 256,000` B，现约 756 B），但 32 字段是硬墙，且每层回放按字节付费。内容走 §2.5 的 ruleset。
 - 如果需要不兼容的变更，**发布新包 / 新对象类型**并迁移前端，而不是写兼容分支。
 - 前端的 env（`VITE_PACKAGE_ID`、`VITE_RUN_MAP_PACKAGE_ID` 等）指向已上链的包时，同样视为链上数据。
 
@@ -51,7 +52,7 @@
 - 游戏规则**只有一份权威实现**：`src/game/turn.ts`。`run_map.move` 是它的链上镜像，两边的数值必须能逐项对上。
 - 展示数据（职业名、颜色、tagline）放在 `src/game/content.ts`；玩法数值不要写两遍。
 - 交易构造统一放 `src/sui/`，不要在组件里手拼 `moveCall`。
-- 链上提交必须走 `run_map::start_run` / `complete_floor_parts_safe`；不要新增并行的提交路径。
+- 链上提交必须走 `run_map::start_run` / `clear_chapter_parts`；不要新增并行的提交路径。
 
 ### 2.3 无后端
 
@@ -64,13 +65,29 @@
 - Move 测试不允许用 `set_monster_hp_for_testing` 之类把怪物改成 1 血来「变绿」；测试必须用真实 seed + 真实 actions。
 - `npm run replay` 必须保持 `match: true`。
 
-### 2.5 文件与命名
+### 2.5 版本化规则：只换参数，不留分支
+
+线上内容要能继续加（新怪物、新被动、改数值），但**回放引擎的体积必须恒定**。这条约束比"方便"更重要，因为它同时决定了 gas、升级成本和老局能否续玩。
+
+- **引擎函数只读 ruleset 表，禁止版本分支。** 不允许 `if (run.ruleset >= 3) { ... } else { ... }`。版本只改变参数：
+  ```move
+  // 对：流程不变，参数来自本局 ruleset
+  let mult = ruleset::attack_mult(ruleset, run.class);
+  // 错：每个版本在 attack() 里留一份旧逻辑
+  if (run.ruleset <= 3) { attack_v1(...) } else { attack_v2(...) }
+  ```
+- **内容表不进 `run_map.move`。** 怪物/被动/技能/装备/商店的数值放独立模块或链上对象；`run_map.move` 只负责流程，不存内容。
+- **流程语义确实要改时，整段替换，不留旧函数。** 旧函数删除，入口按 `ruleset.version` 分派；老局要么能走新入口，要么按 §1 的链上规则停掉，而不是给老局保一份旧代码。
+- **热数据与冷数据分开。** 每次回放都读的（基础数值、被动参数）按 id 挂子对象精确定位；偶尔才读的（事件权重、遗物模板）放独立对象。**禁止每次回放整表读取**，否则每层 gas 随内容增长。
+- 判断标准：**只改数值（L1）→ 老局可继续；改了流程（L2）→ 必须停老局。** 详见 [UPGRADE_PLAN.md](UPGRADE_PLAN.md) 第 5 节。
+
+### 2.6 文件与命名
 
 - 组件放 `src/components/`，一个文件一个主组件；不要保留未被 `App.tsx` 引用的组件。
 - 样式按 `global.css`（基础 + `Bar`）/ `turn.css` / `turn-hearth.css` 划分，新增类名后检查旧类是否已失效。
 - 不在仓库里留截图、临时脚本、`.bak`、`dist/`、`move/build/`。
 
-### 2.6 注释与文档
+### 2.7 注释与文档
 
 - 注释写「为什么」，不写「做了什么」。
 - 文档与代码不一致时，以代码为准，**先改文档**再改代码。
@@ -102,7 +119,7 @@
 | `npm run dev` | 本地开发服务器 |
 | `npm run build` | `tsc` + Vite 构建 |
 | `npm run lint` | ESLint，0 warning 门槛 |
-| `npm run sim` | 本地 20 层自动模拟 |
+| `npm run sim` | 本地自动模拟 |
 | `npm run replay` | 同 seed 重放对拍 |
 | `cd move && sui move test` | Move 单元测试 |
 
